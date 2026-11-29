@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import DateTime from '../DateTime/DateTime';
 import ThemeSwitcher from './ThemeSwitcher';
 import SectionIcon from './SectionIcon';
 import AppDialog from '../Navigation/AppDialog';
@@ -6,9 +7,18 @@ import { useNavigationBack } from '../Navigation/useNavigationBack';
 import styles from './AppShell.module.css';
 
 export type NavigationItem = { id: string; label: string; symbol: 'home' | 'sales' | 'days' | 'stores' | 'debt' | 'more'; onClick: () => void; group?: 'Аналітика' | 'Фотозвіт' | 'Дебіторка' | 'Замовлення' | 'Мій календар' | 'Довідники' };
-type Props = { children: ReactNode; items: NavigationItem[]; active: string; account: ReactNode; tenant: string; navigationKey: string; viewTitle?: string };
+type Props = { children: ReactNode; items: NavigationItem[]; active: string; account: ReactNode; tenant: string; locationUser: string | null; navigationKey: string; viewTitle?: string };
 
-export default function AppShell({ children, items, active, account, tenant, navigationKey, viewTitle }: Props) {
+const sections = [
+  { label: 'Замовлення', icon: 'dictionaries', direct: true, inDevelopment: true },
+  { label: 'Аналітика', icon: 'sales', direct: false },
+  { label: 'Довідники', icon: 'dictionaries', direct: false },
+  { label: 'Дебіторка', icon: 'receivables', direct: true },
+  { label: 'Фотозвіт', icon: 'gallery', direct: false },
+  { label: 'Мій календар', icon: 'sales-by-days', direct: true, inDevelopment: true },
+] as const;
+
+export default function AppShell({ children, items, active, account, tenant, locationUser, navigationKey, viewTitle }: Props) {
   const content = useRef<HTMLElement>(null);
   const [updateState, setUpdateState] = useState<
     'idle' | 'checking' | 'ready' | 'current' | 'offline' | 'error'
@@ -100,20 +110,49 @@ export default function AppShell({ children, items, active, account, tenant, nav
   };
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [expandedSection, setExpandedSection] = useState<NavigationItem['group'] | null>();
   const [sectionLanding, setSectionLanding] = useState<string | null>(null);
   useEffect(() => {
-    const fromHome = (event: Event) => { setSectionLanding((event as CustomEvent<string>).detail); setMenuOpen(false); };
+    const fromHome = (event: Event) => {
+      setExpandedSection(undefined);
+      setSectionLanding((event as CustomEvent<string>).detail);
+      setMenuOpen(false);
+    };
     window.addEventListener('soda:open-section', fromHome);
     return () => window.removeEventListener('soda:open-section', fromHome);
   }, []);
   const back = useNavigationBack();
-  useEffect(() => { content.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' }); setSectionLanding(null); }, [navigationKey]);
-  const title = sectionLanding || viewTitle || items.find(item => item.id === active)?.label || 'Робочий простір';
-  const groups = ['Замовлення', 'Аналітика', 'Довідники', 'Дебіторка', 'Фотозвіт', 'Мій календар'] as const;
-  const navigate = (item: NavigationItem) => { setSectionLanding(null); setMenuOpen(false); item.onClick(); };
-  const openSection = (group: string) => { setMenuOpen(false); setSectionLanding(group); setExpanded(null); };
-  const goHome = () => { setSectionLanding(null); items.find(item => item.id === 'home')?.onClick(); };
+  useEffect(() => { setSectionLanding(null); }, [navigationKey]);
+  useEffect(() => {
+    content.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [navigationKey, sectionLanding]);
+  const activeItem = items.find(item => item.id === active);
+  const title = sectionLanding || viewTitle || activeItem?.label || 'Робочий простір';
+  const activeSection = sectionLanding ?? (viewTitle ? 'Фотозвіт' : activeItem?.group);
+  const sidebarSection = expandedSection === undefined ? activeSection : expandedSection;
+  const landingItems = items.filter(item => item.group === sectionLanding);
+  const isHome = active === 'home' && !viewTitle && !sectionLanding;
+  const navigate = (item: NavigationItem) => {
+    setExpandedSection(undefined);
+    setSectionLanding(null);
+    setMenuOpen(false);
+    item.onClick();
+  };
+  const openSection = ({ label, direct }: (typeof sections)[number]) => {
+    const entries = items.filter(item => item.group === label);
+    if (direct && entries.length === 1) {
+      navigate(entries[0]);
+      return;
+    }
+    setMenuOpen(false);
+    setSectionLanding(label);
+  };
+  const goHome = () => {
+    setExpandedSection(undefined);
+    setSectionLanding(null);
+    items.find(item => item.id === 'home')?.onClick();
+  };
   useEffect(() => {
     if (updateState !== 'current') return;
     const timer = window.setTimeout(() => { setUpdateMessage(''); setUpdateState('idle'); }, 3000);
@@ -129,25 +168,25 @@ export default function AppShell({ children, items, active, account, tenant, nav
       </nav>}
       <div className={styles.heading}><strong>{title}</strong><small>{tenant ? tenant.toUpperCase() : 'SODA'}</small></div>
       {photoPercent !== null && <span className={styles.photoProgress} role="status">Фото {photoPercent}% <progress max={100} value={photoPercent}/></span>}
-      <div className={styles.toolbar}>{!back && <ThemeSwitcher />}<button type="button" className={styles.menuButton} onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen} aria-controls="soda-section-menu">☰ Меню</button></div>
+      <div className={styles.toolbar}>
+        <div className={isHome ? undefined : styles.secondaryClock}><DateTime locationUser={locationUser} /></div>
+        <div className={back ? styles.desktopTheme : undefined}><ThemeSwitcher /></div>
+        <button type="button" className={styles.menuButton} onClick={() => setMenuOpen(value => !value)} aria-label="Меню" aria-expanded={menuOpen} aria-controls="soda-section-menu">
+          <span aria-hidden="true">☰</span><span className={styles.menuButtonLabel}> Меню</span>
+        </button>
+      </div>
     </header>
     <nav id="soda-section-menu" className={styles.sectionMenu} aria-label="Меню SODA" hidden={!menuOpen} aria-hidden={!menuOpen}>
-      <button type="button" className={styles.menuLink} onClick={() => navigate(items[0])}>⌂ Головна</button>
-      {groups.map(group => {
-        const entries = items.filter(item => item.group === group);
-        const placeholder = false;
-        const direct = group === 'Замовлення' || group === 'Мій календар' || group === 'Довідники' || group === 'Дебіторка';
-        return <div key={group} className={styles.menuGroup}>
-          <button type="button" className={styles.menuLink} onClick={() => direct && entries.length === 1 ? navigate(entries[0]) : openSection(group)} aria-current={sectionLanding === group ? 'page' : undefined}>
-            {group} {!direct && <span aria-hidden="true">{expanded === group ? '⌃' : '⌄'}</span>}
-          </button>
-          {!direct && expanded === group && <div className={styles.menuChildren}>
-            {placeholder && <span className={styles.menuMuted}>У розробці</span>}
-            {!placeholder && entries.map(item => <button type="button" key={item.id} className={styles.menuChild} onClick={() => navigate(item)}><SectionIcon id={item.id}/>{item.label}</button>)}
-            {!placeholder && !entries.length && <span className={styles.menuMuted}>Немає доступних підрозділів</span>}
-          </div>}
-        </div>;
-      })}
+      <div className={styles.menuSections}>
+        <button type="button" className={styles.menuLink} onClick={() => navigate(items[0])}>⌂ Головна</button>
+        {sections.map(section => (
+          <div key={section.label} className={styles.menuGroup}>
+            <button type="button" className={styles.menuLink} onClick={() => openSection(section)} aria-current={activeSection === section.label ? 'page' : undefined}>
+              {section.label}
+            </button>
+          </div>
+        ))}
+      </div>
       <div className={styles.menuGroup} onClick={() => setMenuOpen(false)}>{account}</div>
       <div className={styles.menuUpdate}>
         <button type="button" className={styles.menuLink} disabled={updateState === 'checking'} aria-busy={updateState === 'checking'} onClick={() => void handleRefreshApp()}>
@@ -157,12 +196,80 @@ export default function AppShell({ children, items, active, account, tenant, nav
       </div>
       <div className={styles.menuVersion}>SODA · v{__APP_VERSION__}</div>
     </nav>
-    <main id="soda-main" ref={content} tabIndex={-1} className={styles.content}>{sectionLanding ? <section className={styles.sectionLanding}>
-      <h1>{sectionLanding}</h1>
-      {items.filter(item => item.group === sectionLanding).length ? <div className={styles.sectionEntries}>
-        {items.filter(item => item.group === sectionLanding).map(item => <button type="button" key={item.id} onClick={() => navigate(item)}><span className={styles.sectionIcon}><SectionIcon id={item.id}/></span><span>{item.label}</span><span className={styles.sectionArrow} aria-hidden="true">›</span></button>)}
-      </div> : <p>У цьому розділі поки немає доступних сторінок.</p>}
-    </section> : children}</main>
+    <div className={styles.workspace}>
+      <aside className={styles.sidebar} data-collapsed={sidebarCollapsed}>
+        <button
+          type="button"
+          className={styles.sidebarToggle}
+          aria-expanded={!sidebarCollapsed}
+          aria-controls="soda-sidebar-sections"
+          aria-label={sidebarCollapsed ? 'Розгорнути бічне меню' : 'Згорнути бічне меню'}
+          title={sidebarCollapsed ? 'Розгорнути бічне меню' : 'Згорнути бічне меню'}
+          onClick={() => setSidebarCollapsed(value => !value)}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M9 4v16m8-11-3 3 3 3" />
+          </svg>
+        </button>
+        <nav id="soda-sidebar-sections" className={styles.sidebarSections} aria-label="Розділи SODA">
+          {sections.map((section, index) => {
+            const entries = items.filter(item => item.group === section.label);
+            const hasChildren = !section.direct && entries.length > 0;
+            const expanded = hasChildren && !sidebarCollapsed && sidebarSection === section.label;
+            const listId = `soda-sidebar-group-${index}`;
+            return (
+              <div className={styles.sidebarGroup} key={section.label}>
+                <button
+                  type="button"
+                  className={styles.sidebarLink}
+                  data-active={activeSection === section.label}
+                  aria-current={!hasChildren && activeSection === section.label ? 'page' : undefined}
+                  aria-expanded={hasChildren ? expanded : undefined}
+                  aria-controls={hasChildren ? listId : undefined}
+                  aria-label={section.label}
+                  title={sidebarCollapsed ? section.label : undefined}
+                  onClick={() => {
+                    if (!hasChildren) {
+                      openSection(section);
+                      return;
+                    }
+                    setSidebarCollapsed(false);
+                    setExpandedSection(expanded ? null : section.label);
+                  }}
+                >
+                  <SectionIcon id={section.icon} />
+                  <span className={styles.sidebarLabel}>{section.label}</span>
+                  {hasChildren && <span className={styles.sidebarChevron} aria-hidden="true">{expanded ? '▾' : '▸'}</span>}
+                </button>
+                {hasChildren && <div id={listId} className={styles.sidebarChildren} hidden={!expanded}>
+                  {entries.map(item => (
+                    <button type="button" key={item.id} className={styles.sidebarChild}
+                      aria-current={item === activeItem && !sectionLanding ? 'page' : undefined}
+                      onClick={() => navigate(item)}>
+                      <SectionIcon id={item.id} />
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                </div>}
+              </div>
+            );
+          })}
+        </nav>
+      </aside>
+      <main id="soda-main" ref={content} tabIndex={-1} className={styles.content}>
+        {isHome && <div className={styles.workspacePrompt}><p>{sidebarSection ? 'Оберіть підрозділ у бічному меню.' : 'Оберіть розділ у бічному меню.'}</p></div>}
+        {sectionLanding ? <section className={styles.sectionLanding}>
+          <h1>{sectionLanding}</h1>
+          {landingItems.length ? <>
+            <p className={styles.desktopSectionHint}>Оберіть підрозділ у бічному меню.</p>
+            <div className={styles.sectionEntries}>
+            {landingItems.map(item => <button type="button" key={item.id} onClick={() => navigate(item)}><span className={styles.sectionIcon}><SectionIcon id={item.id}/></span><span>{item.label}</span><span className={styles.sectionArrow} aria-hidden="true">›</span></button>)}
+            </div>
+          </> : <p>{sections.some(section => 'inDevelopment' in section && section.label === sectionLanding) ? 'У розробці' : 'У цьому розділі поки немає доступних сторінок.'}</p>}
+        </section> : children}
+      </main>
+    </div>
     {confirmUpdate && <AppDialog title="Встановити оновлення?" message="SODA завантажить нову версію. Незбережені дані форми можуть бути втрачені." onClose={() => setConfirmUpdate(false)} onConfirm={() => void handleRefreshApp(true)} confirmLabel="Оновити" />}
   </div>;
 }

@@ -128,7 +128,7 @@ export async function apiGet<T>(
 export async function apiPostJson<TResponse, TBody>(
   path: string,
   body: TBody,
-  options?: { authenticated?: boolean; tenant?: string }
+  options?: { authenticated?: boolean; tenant?: string; signal?: AbortSignal }
 ): Promise<TResponse> {
   const headers = new Headers();
   headers.set('Content-Type', 'application/json');
@@ -143,6 +143,7 @@ export async function apiPostJson<TResponse, TBody>(
     method: 'POST',
     headers,
     body: JSON.stringify(body),
+    signal: options?.signal,
   });
 
   return parseResponse<TResponse>(response);

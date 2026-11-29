@@ -24,6 +24,7 @@ import styles from './RouteHistoryPage.module.css';
 type Props = {
   onBack: () => void;
   database: string;
+  initialStore?: { code: string; name: string; agent: string; asOfDate: string };
 };
 
 type GroupingField = 'group' | 'subgroup' | 'tm' | 'packing';
@@ -82,7 +83,7 @@ function formatKyivDateLabel(dateKey: string): string {
   return `${dateLabel} (${dayLabel})`;
 }
 
-export default function RouteHistoryPage({ onBack, database }: Props) {
+export default function RouteHistoryPage({ onBack, database, initialStore }: Props) {
   /*
    * ------------------------------------------------------------
    * USER / ROLE
@@ -109,13 +110,17 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
     return () => window.removeEventListener(OFFLINE_STATUS_EVENT, update);
   }, []);
   const savedHistory = restoredHistorySettings();
-  const [department, setDepartment] = useState(isSupervisor || isAgent ? '' : savedHistory?.department ?? '');
+  const [department, setDepartment] = useState(initialStore || isSupervisor || isAgent ? '' : savedHistory?.department ?? '');
   const [agent, setAgent] = useState(savedHistory?.agent ?? '');
   const [useSavedDate, setUseSavedDate] = useState(!navigator.onLine && Boolean(savedHistory));
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
 
-  const [expandedStore, setExpandedStore] = useState<string | null>(null);
+  const [expandedStore, setExpandedStore] = useState<string | null>(initialStore?.code ?? null);
+  const closeHistory = () => {
+    if (initialStore) onBack();
+    else setExpandedStore(null);
+  };
 
   const [periodModeState, setPeriodModeState] = useState<{
     database: string;
@@ -155,7 +160,7 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
    * Для agent backend отримує його власного представника.
    */
 
-  const activeAgent = isAgent ? ownRepresentative || '' : agent;
+  const activeAgent = isAgent ? ownRepresentative || '' : initialStore?.agent ?? agent;
   const isOlgatorg = database === 'olgatorg';
 
   const activeGroupingFields = isOlgatorg
@@ -163,8 +168,9 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
     : groupingFields.length > 0
       ? groupingFields
       : DEFAULT_GROUPING_FIELDS;
-  const [asOfDate, setAsOfDate] = useState(() => useSavedDate && savedHistory ? savedHistory.asOfDate : getKyivDateKey());
+  const [asOfDate, setAsOfDate] = useState(() => initialStore?.asOfDate ?? (useSavedDate && savedHistory ? savedHistory.asOfDate : getKyivDateKey()));
   useEffect(() => {
+    if (initialStore) return;
     const updateDate = () => {
       if (!useSavedDate && navigator.onLine) setAsOfDate(getKyivDateKey());
     };
@@ -174,7 +180,7 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', updateDate);
     };
-  }, [useSavedDate]);
+  }, [initialStore, useSavedDate]);
   const asOfDateLabel = useMemo(
     () => formatKyivDateLabel(asOfDate),
     [asOfDate]
@@ -235,17 +241,17 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
     staleTime: 60 * 1000,
     refetchOnWindowFocus: true,
     refetchInterval: 15 * 60 * 1000,
-    enabled: Boolean(database),
+    enabled: Boolean(database) && !initialStore,
     networkMode: 'always',
     refetchOnReconnect: 'always',
     retry: false,
   });
 
   useEffect(() => {
-    if (!dataUpdatedAt || !data || isFetching || error) return;
+    if (initialStore || !dataUpdatedAt || !data || isFetching || error) return;
     const saved: HistorySettings = { department, agent, period: periodMode, groupingFields, asOfDate };
     saveSalesSettings('history', saved);
-  }, [dataUpdatedAt, data, isFetching, error, department, agent, periodMode, groupingFields, asOfDate]);
+  }, [initialStore, dataUpdatedAt, data, isFetching, error, department, agent, periodMode, groupingFields, asOfDate]);
 
   /*
    * ------------------------------------------------------------
@@ -311,19 +317,20 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
     : undefined;
   const modalStore =
     openedDetail
-      ? { ...openedDetail, store: openedStore?.store ?? openedDetail.store }
-      : openedStore;
+      ? { ...openedDetail, store: initialStore?.name ?? openedStore?.store ?? openedDetail.store }
+      : openedStore ?? (initialStore ? { code: initialStore.code, store: initialStore.name, brands: [] } : undefined);
 
   useEffect(() => {
     const dialog = modalRef.current;
     if (!dialog || expandedStore === null) return;
     const previousOverflow = document.body.style.overflow;
+    const previousFocus = modalTrigger.current ?? document.activeElement;
     if (!dialog.open) dialog.showModal();
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previousOverflow;
       if (dialog.open) dialog.close();
-      if (modalTrigger.current?.isConnected) modalTrigger.current.focus();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
   }, [expandedStore]);
 
@@ -369,6 +376,7 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
 
   return (
     <div className={styles.container}>
+      {!initialStore && <>
       <BackButton onBack={onBack} />
       {savedHistory && !useSavedDate && savedHistory.asOfDate !== asOfDate && (
         <button type="button" onClick={() => {
@@ -534,6 +542,7 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
           </article>
         ))}
       </section>
+      </>}
 
       <dialog
         ref={modalRef}
@@ -541,10 +550,10 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
         aria-labelledby="route-history-modal-title"
         onCancel={event => {
           event.preventDefault();
-          setExpandedStore(null);
+          closeHistory();
         }}
         onClick={event => {
-          if (event.target === event.currentTarget) setExpandedStore(null);
+          if (event.target === event.currentTarget) closeHistory();
         }}
       >
         <header className={styles.modalHeader}>
@@ -562,7 +571,7 @@ export default function RouteHistoryPage({ onBack, database }: Props) {
             type="button"
             className={styles.modalClose}
             aria-label="Закрити історію торгової точки"
-            onClick={() => setExpandedStore(null)}
+            onClick={closeHistory}
             autoFocus
           >
             ×

@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import DateTime from '../DateTime/DateTime';
 
 import styles from './HomePage.module.css';
 
@@ -27,6 +26,7 @@ interface Props {
   onOpenMotivation: () => void;
   canOpenMotivation: boolean;
   onOpenReceivables: () => void;
+  onOpenCalendar?: () => void;
   canOpenReceivables: boolean;
 
   onOpenActiveCustomerBase: () => void;
@@ -68,6 +68,7 @@ export default function HomePage({
   onOpenMotivation,
   canOpenMotivation,
   onOpenReceivables,
+  onOpenCalendar,
   canOpenReceivables,
 
   onOpenActiveCustomerBase,
@@ -332,30 +333,23 @@ export default function HomePage({
     messages: 'Повідомлення для команди',
   };
   return (
-    <main className={styles.container}>
-      <header className={styles.hero}>
-        <div>
-          <p className={styles.eyebrow}>
-            {activeDatabase ? activeDatabase.toUpperCase() : 'SODA'}
-          </p>
-        </div>
-        <DateTime />
-      </header>
+    <div className={styles.container}>
       {section === 'home' ? (
-        <section className={styles.grid} aria-label="П'ять розділів SODA">
+        <section className={styles.grid} aria-label="Розділи SODA">
           {([
             ['orders', 'Замовлення', 'У розробці'],
             ['analytics', 'Аналітика', 'Продажі, звіти та показники'],
             ['dictionaries', 'Довідники', 'Товари, маршрути, обладнання і прайс'],
             ['receivables', 'Дебіторка', 'Заборгованість та накладні'],
             ['photos', 'Фотозвіт', 'Створення, галерея та перевірки'],
-            ['calendar', 'Мій календар', 'У розробці'],
+            ['calendar', 'Мій календар', onOpenCalendar ? 'Маршрут і торгові точки на день' : 'У розробці'],
           ] as const).map(([key, label, description]) => (
             <button key={key} type="button" className={styles.card}
               disabled={key === 'receivables' && !canOpenReceivables}
               onClick={() => {
                 setSection('home');
                 if (key === 'receivables') onOpenReceivables();
+                else if (key === 'calendar' && onOpenCalendar) onOpenCalendar();
                 else if (key === 'dictionaries') onOpenDictionaries();
                 else window.dispatchEvent(new CustomEvent('soda:open-section', { detail: ({ analytics: 'Аналітика', photos: 'Фотозвіт', orders: 'Замовлення', calendar: 'Мій календар' } as Record<string,string>)[key] }));
               }}>
@@ -388,6 +382,6 @@ export default function HomePage({
         </section>
       )}
 
-    </main>
+    </div>
   );
 }

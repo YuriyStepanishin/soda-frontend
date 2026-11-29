@@ -36,24 +36,25 @@ function formatNumber(value: string | null) {
   return value === null ? '—' : numberFormat.format(Number(value));
 }
 
-export default function EquipmentPage({ email }: { email: string }) {
+export default function EquipmentPage({ email, storeCode }: { email: string; storeCode?: string }) {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [route, setRoute] = useState('');
   const [presence, setPresence] = useState<Presence>('all');
   const { data, isPending, isError, refetch, hasNextPage, fetchNextPage, isFetching, isFetchNextPageError, isFetchingNextPage } = useInfiniteQuery({
-    queryKey: ['equipment-stores', 'laska', email, search, route, presence, pageSize],
+    queryKey: ['equipment-stores', 'laska', email, search, route, presence, pageSize, storeCode],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) => apiGet<EquipmentDirectory>(
-      '/api/laska/equipment/stores', { authenticated: true, query: { search, route, presence, page: pageParam, pageSize }, signal },
+      '/api/laska/equipment/stores', { authenticated: true, query: { search, route, presence, page: pageParam, pageSize, storeCode }, signal },
     ),
     getNextPageParam: (lastPage, _pages, lastPageParam) => lastPage.hasNext ? lastPageParam + 1 : undefined,
   });
-  const stores = data?.pages.flatMap(page => page.stores) ?? [];
+  const stores = data?.pages.flatMap(page => page.stores)
+    .filter(store => storeCode === undefined || store.store_code === storeCode) ?? [];
 
   return (
     <section aria-label="Обладнання торгових точок">
-      <form className={styles.search} onSubmit={event => {
+      {storeCode === undefined && <form className={styles.search} onSubmit={event => {
         event.preventDefault();
         setSearch(input.trim());
       }}>
@@ -94,18 +95,20 @@ export default function EquipmentPage({ email }: { email: string }) {
             setPresence('all');
           }}>Скинути</button>
         )}
-      </form>
+      </form>}
 
       {isPending && <p role="status">Завантажую довідник…</p>}
       {isError && !data && <div role="alert">
         <p>Не вдалося завантажити довідник.</p>
         <button type="button" onClick={() => void refetch()}>Повторити</button>
       </div>}
-      {data && stores.length === 0 && <p role="status">Торгових точок не знайдено.</p>}
+      {data && stores.length === 0 && <p role="status">
+        {storeCode === undefined ? 'Торгових точок не знайдено.' : 'Для цієї торгової точки немає записів про обладнання.'}
+      </p>}
       {stores.length > 0 && (
         <div className={styles.stores}>
           {stores.map(store => (
-            <details key={store.store_code} className={styles.store}>
+            <details key={store.store_code} className={styles.store} open={storeCode === undefined ? undefined : true}>
               <summary>
                 <span className={styles.storeIdentity}>
                   <strong>{store.store_name || store.store_code}</strong>
@@ -134,7 +137,7 @@ export default function EquipmentPage({ email }: { email: string }) {
         </div>
       )}
       {isFetchNextPageError && <p role="alert">Не вдалося завантажити наступні торгові точки.</p>}
-      {hasNextPage && (
+      {storeCode === undefined && hasNextPage && (
         <div className={styles.pagination}>
           <button type="button" disabled={isFetching} onClick={() => void fetchNextPage()}>
             {isFetchingNextPage ? 'Завантаження…' : 'Показати ще'}

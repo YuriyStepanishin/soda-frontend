@@ -12,7 +12,6 @@ export type PriceSnapshot = { date: string; canViewPurchase: boolean; canViewLow
 type Sections = Map<string, Section>;
 type Section = { children: Sections; keys: Set<string> };
 
-const pageSize = 20;
 const money = new Intl.NumberFormat('uk-UA', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -98,7 +97,6 @@ export default function PriceDirectory({
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Set<string> | null>(null);
-  const [visibleCount, setVisibleCount] = useState(pageSize);
   const [mode, setMode] = useState<PriceMode>('discount');
   const [percent, setPercent] = useState('0');
   const [exporting, setExporting] = useState(false);
@@ -134,7 +132,7 @@ export default function PriceDirectory({
         (!selected || selected.has(sectionKey(row.route))) && normalize(row.name).includes(term)
     );
   }, [rows, query, selected]);
-  const visibleRows = withPriceHeadings(filtered.slice(0, visibleCount));
+  const rowsWithHeadings = useMemo(() => withPriceHeadings(filtered), [filtered]);
   const canViewPurchase = snapshot?.canViewPurchase === true;
   const canViewLowerThreshold = snapshot?.canViewLowerThreshold === true;
   const columnCount = canViewPurchase || canViewLowerThreshold ? 5 : 4;
@@ -163,7 +161,6 @@ export default function PriceDirectory({
       }
       return next.size === sectionKeys.size ? null : next;
     });
-    setVisibleCount(pageSize);
   }
 
   async function deliverPrice(share: boolean) {
@@ -207,7 +204,6 @@ export default function PriceDirectory({
 
   return (
     <section className={styles.price} aria-label="Прайс ЛАСКА">
-      <h2>Прайс</h2>
       <p className={styles.muted}>Від {snapshot.date} · грн з ПДВ за одиницю</p>
       <div className={styles.controls}>
         <label>
@@ -215,10 +211,7 @@ export default function PriceDirectory({
           <input
             type="search"
             value={query}
-            onChange={event => {
-              setQuery(event.target.value);
-              setVisibleCount(pageSize);
-            }}
+            onChange={event => setQuery(event.target.value)}
           />
         </label>
         {canViewPurchase && <label>
@@ -271,7 +264,6 @@ export default function PriceDirectory({
           onClick={() => {
             setQuery('');
             setSelected(null);
-            setVisibleCount(pageSize);
           }}
         >
           Скинути фільтри
@@ -307,7 +299,7 @@ export default function PriceDirectory({
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map(({ headings, row }) => <Fragment key={row.row}>
+            {rowsWithHeadings.map(({ headings, row }) => <Fragment key={row.row}>
               {headings.map(heading => <tr key={heading.key} className={styles.sectionHeading}>
                 <th colSpan={columnCount} style={{ paddingInlineStart: 12 + heading.depth * 16 }}>{heading.name}</th>
               </tr>)}
@@ -324,16 +316,6 @@ export default function PriceDirectory({
           </tbody>
         </table>
       </div>
-      {visibleCount < filtered.length && (
-        <div className={styles.pager}>
-          <button
-            type="button"
-            onClick={() => setVisibleCount(value => value + pageSize)}
-          >
-            Показати ще
-          </button>
-        </div>
-      )}
     </section>
   );
 }

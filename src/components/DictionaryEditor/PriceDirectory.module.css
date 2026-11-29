@@ -22,7 +22,6 @@
 .scroll th:nth-child(n+3),.scroll td:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .scroll td:last-child{font-weight:700}
 .scroll .sectionHeading th{position:static;background:var(--soda-control);text-align:left;white-space:normal}
-.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px}
 
 /* Compact mobile price list: keep the product name readable and all price columns visible. */
 @media (max-width: 600px) {

@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { API_BASE_URL, AUTH_TOKEN_KEY } from '../../api/config';
+import { queryKeys } from '../../api/queryKeys';
 import EquipmentPage from '../EquipmentPage/EquipmentPage';
+import SectionIcon from '../AppShell/SectionIcon';
 import AppDialog from '../Navigation/AppDialog';
 import PriceDirectory, { type PriceSnapshot } from './PriceDirectory';
 import { getUserRole } from '../../config/userRoles';
+import { dictionarySections, type DictionarySection } from './dictionarySections';
 import styles from './DictionaryEditor.module.css';
 
 type Kind = 'products' | 'routes';
@@ -43,18 +47,24 @@ function loadPrice(signal: AbortSignal) {
   return request<PriceSnapshot>('/api/laska/dictionary/price', 'GET', undefined, signal);
 }
 
-export default function Dictionaries({ email, canEdit }: { email: string; canEdit: boolean }) {
-  const [selected, setSelected] = useState<Kind | 'equipment' | 'price'>('products');
-  const kind = selected;
-
+export default function Dictionaries({
+  email, canEdit, kind, onSelect,
+}: {
+  email: string;
+  canEdit: boolean;
+  kind: DictionarySection;
+  onSelect: (kind: DictionarySection) => void;
+}) {
   return (
     <section className={styles.main}>
-      <header className={styles.header}><h1>Довідники</h1></header>
+      <header className={styles.header}><h1>{dictionarySections.find(section => section.id === kind)?.label}</h1></header>
       <nav className={styles.tabs} aria-label="Довідники ЛАСКА">
-        <button type="button" aria-pressed={kind === 'products'} onClick={() => setSelected('products')}>Товари</button>
-        <button type="button" aria-pressed={kind === 'routes'} onClick={() => setSelected('routes')}>Маршрути</button>
-        <button type="button" aria-pressed={kind === 'equipment'} onClick={() => setSelected('equipment')}>Обладнання</button>
-        <button type="button" aria-pressed={kind === 'price'} onClick={() => setSelected('price')}>Прайс</button>
+        {dictionarySections.map(section => (
+          <button type="button" key={section.id} aria-pressed={kind === section.id} onClick={() => onSelect(section.id)}>
+            <SectionIcon id={`dictionary-${section.id}`} />
+            {section.label}
+          </button>
+        ))}
       </nav>
       {kind === 'equipment' && <EquipmentPage email={email} />}
       {kind === 'price' && <PriceDirectory loadPrice={loadPrice} />}
@@ -64,6 +74,7 @@ export default function Dictionaries({ email, canEdit }: { email: string; canEdi
 }
 
 function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canEdit: boolean; showAgentFilter: boolean }) {
+  const queryClient = useQueryClient();
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [options, setOptions] = useState<Record<string, string[]>>({});
@@ -154,6 +165,10 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
       for (const [key, value] of productValues) data[key] = value?.trim();
       if (!editing.id && data.is_seasonal === false) delete data.is_seasonal;
       await request(`/api/admin/dictionaries/${kind}${editing.id ? '/' + editing.id : ''}`, editing.id ? 'PUT' : 'POST', data);
+      if (kind === 'products') {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sales });
+        void queryClient.invalidateQueries({ queryKey: ['laska-calendar'] });
+      }
       setEditing(null);
       setPage(1);
       setRefresh(value => value + 1);

@@ -1,81 +1,75 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getSettlement } from '../../api/reverseLocation';
 import styles from './DateTime.module.css';
 
-export default function DateTime() {
-  const [currentTime, setCurrentTime] = useState(() => new Date());
+const kyivTimeZone = 'Europe/Kyiv';
+const timeFormatter = new Intl.DateTimeFormat('uk-UA', {
+  timeZone: kyivTimeZone,
+  timeStyle: 'medium',
+  hourCycle: 'h23',
+});
+const dateFormatter = new Intl.DateTimeFormat('uk-UA', {
+  timeZone: kyivTimeZone,
+  dateStyle: 'full',
+});
+const compactDateFormatter = new Intl.DateTimeFormat('uk-UA', {
+  timeZone: kyivTimeZone,
+  weekday: 'short',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
 
-  const quotes = useMemo(
-    () => [
-      '«Люди не купують товари. Вони купують послуги, історії, магію та рішення своїх проблем».',
-    ],
-    []
-  );
+function Settlement() {
+  const [name, setName] = useState('');
 
   useEffect(() => {
-    const timerId = window.setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
+    if (!navigator.geolocation) return;
 
-    return () => {
-      window.clearInterval(timerId);
-    };
+    const controller = new AbortController();
+    navigator.geolocation.getCurrentPosition(
+      async ({ coords }) => {
+        if (controller.signal.aborted) return;
+
+        try {
+          const place = await getSettlement(
+            Number(coords.latitude.toFixed(4)),
+            Number(coords.longitude.toFixed(4)),
+            controller.signal,
+          );
+          if (!controller.signal.aborted && typeof place?.settlement === 'string') {
+            setName(place.settlement.trim());
+          }
+        } catch {
+          // The clock stays visible when the location lookup is unavailable.
+        }
+      },
+      () => {},
+      { timeout: 10_000, maximumAge: 300_000 },
+    );
+
+    return () => controller.abort();
   }, []);
 
-  const kyivWeekdayFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat('uk-UA', {
-        timeZone: 'Europe/Kyiv',
-        weekday: 'long',
-      }),
-    []
-  );
+  return name ? <span className={styles.city} title={name}>{name}</span> : null;
+}
 
-  const kyivDateFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat('uk-UA', {
-        timeZone: 'Europe/Kyiv',
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-      }),
-    []
-  );
+export default function DateTime({ locationUser }: { locationUser: string | null }) {
+  const [now, setNow] = useState(() => new Date());
 
-  const kyivTimeFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat('uk-UA', {
-        timeZone: 'Europe/Kyiv',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hourCycle: 'h23',
-      }),
-    []
-  );
-
-  const kyivWeekday = kyivWeekdayFormatter
-    .format(currentTime)
-    .replace(/^./, letter => letter.toUpperCase());
-  const kyivDate = kyivDateFormatter.format(currentTime);
-  const kyivTime = kyivTimeFormatter.format(currentTime);
+  useEffect(() => {
+    const timerId = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timerId);
+  }, []);
 
   return (
-    <div className={styles.kyivDateTime} aria-live="polite" aria-atomic="true">
-      <div className={styles.kyivHeader}>
-        <span className={styles.uaFlag} aria-hidden="true" />
-        <span className={styles.kyivDateTimeLabel}>Хмельницький</span>
-      </div>
-      <strong className={styles.kyivDateTimeValue}>{kyivTime}</strong>
-      <span className={styles.kyivDateTimeSub}>
-        {kyivWeekday}, {kyivDate}
-      </span>
-      <div className={styles.kyivQuote}>
-        {quotes.map(quote => (
-          <p key={quote} className={styles.kyivQuoteLine}>
-            {quote}
-          </p>
-        ))}
-      </div>
+    <div className={styles.clock}>
+      {locationUser && <Settlement key={locationUser} />}
+      <time className={styles.time} dateTime={now.toISOString()}>
+        {timeFormatter.format(now)}
+      </time>
+      <span className={styles.date}>{dateFormatter.format(now)}</span>
+      <span className={styles.compactDate}>{compactDateFormatter.format(now)}</span>
     </div>
   );
 }

@@ -3,6 +3,8 @@
 .header h1{font-size:clamp(20px,2.5vw,28px);margin:0;line-height:1.3}
 .tabs,.tools,.actions,.pager{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .tabs{margin:0 0 20px;border-bottom:1px solid var(--soda-border);padding-bottom:12px}
+.tabs button{display:inline-flex;align-items:center;gap:6px}
+.tabs svg{flex:none;width:18px;height:18px}
 .tools{justify-content:space-between;margin-bottom:16px}
 .tools input{flex:1;min-width:180px}
 .main .seasonalToggle{display:flex;align-items:center;gap:9px;width:fit-content;min-height:44px;margin:0 0 12px;font-weight:600;cursor:pointer}
@@ -53,3 +55,4 @@
 /* Fit tab titles on one line, never wrap or clip */
 .tabs button{white-space:nowrap;overflow-wrap:normal;word-break:normal;font-size:clamp(9px,2.45vw,14px);padding-inline:2px}
 @media(max-width:650px){.tabs button{font-size:clamp(9px,2.35vw,12px);padding-inline:1px}}
+@media screen and (min-width: 1024px) { .tabs { display: none; } }

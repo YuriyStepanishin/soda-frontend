@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="dictionary-products" viewBox="0 0 24 24">
+    <rect x="4" y="7" width="16" height="13" rx="2" />
+    <path d="M4 11h16M9 7l2-3h2l2 3" />
+  </symbol>
+  <symbol id="dictionary-routes" viewBox="0 0 24 24">
+    <circle cx="6" cy="16" r="3" />
+    <circle cx="18" cy="7" r="3" />
+    <path d="M9 16h4a5 5 0 0 0 5-5v-1" />
+  </symbol>
+  <symbol id="dictionary-equipment" viewBox="0 0 24 24">
+    <rect x="6" y="3" width="12" height="18" rx="2" />
+    <path d="M6 10h12M9 6v1m0 6v2" />
+  </symbol>
+  <symbol id="dictionary-price" viewBox="0 0 24 24">
+    <path d="M4 4h8l8 8-8 8-8-8z" />
+    <circle cx="8" cy="8" r="1" />
+  </symbol>
+</svg>

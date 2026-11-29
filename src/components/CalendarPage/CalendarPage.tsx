@@ -1,0 +1,209 @@
+import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { apiGet } from '../../api/client';
+import { getUserRole } from '../../config/userRoles';
+import Modal from '../Navigation/Modal';
+import Loader from '../Loader/Loader';
+import ReceivablesPage from '../ReceivablesPage/ReceivablesPage';
+import EquipmentPage from '../EquipmentPage/EquipmentPage';
+import RouteHistoryPage from '../RouteHistoryPage/RouteHistoryPage';
+import LaskaPhotoReports, { type LaskaReportStore } from '../LaskaPhotoReports/LaskaPhotoReports';
+import styles from './CalendarPage.module.css';
+
+type Store = LaskaReportStore & {
+  stop_order: number | null;
+  locality_name: string | null;
+  address: string;
+  history_agent: string;
+  has_equipment: boolean;
+  average: number;
+  groups: { name: string; value: number }[];
+};
+type RouteAgent = { id: string; name: string; departments: string[] };
+type CalendarResponse = { stores: Store[] };
+type Action = 'debt' | 'history' | 'equipment' | 'photo';
+const kyivDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv', dateStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: '2-digit' });
+const weekdayFormat = new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', weekday: 'long' });
+const currency = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH', currencyDisplay: 'code' });
+const money = (value: number) => currency.format(value).replace('UAH', 'грн');
+
+function RouteDatePicker({ date, onSelect }: { date: string; onSelect: (date: string) => void }) {
+  const [useNativeField, setUseNativeField] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const selectedDate = new Date(date + 'T00:00:00Z');
+  const weekday = weekdayFormat.format(selectedDate);
+
+  useEffect(() => {
+    if (useNativeField) input.current?.focus();
+  }, [useNativeField]);
+
+  function openPicker() {
+    const field = input.current;
+    if (field && typeof field.showPicker === 'function') {
+      try {
+        field.showPicker();
+        return;
+      } catch {
+        // Fall back to the visible input when the browser blocks showPicker().
+      }
+    }
+    setUseNativeField(true);
+  }
+
+  return (
+    <div className={styles.date}>
+      <h2>{weekday.charAt(0).toUpperCase() + weekday.slice(1)} {dateFormat.format(selectedDate)}</h2>
+      <div className={styles.dateControl}>
+        {!useNativeField && <button type="button" aria-label="Вибрати день маршруту" onClick={openPicker}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4m8-4v4M8 15h1m3 0h1m3 0h1" />
+          </svg>
+        </button>}
+        <input ref={input} type="date" lang="uk" value={date} aria-label="Дата маршруту"
+          className={useNativeField ? styles.dateInput : styles.dateAnchor}
+          tabIndex={useNativeField ? undefined : -1} aria-hidden={!useNativeField || undefined}
+          onChange={event => {
+            const value = event.currentTarget.value;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(value)) onSelect(value);
+          }} />
+      </div>
+    </div>
+  );
+}
+
+export default function CalendarPage({ email }: { email: string }) {
+  const [date, setDate] = useState(() => kyivDate.format(new Date()));
+  const [department, setDepartment] = useState('');
+  const [requestedAgent, setRequestedAgent] = useState('');
+  const [tooltip, setTooltip] = useState<string | null>(null);
+  const [active, setActive] = useState<{ action: Action; store: Store } | null>(null);
+  const role = getUserRole(email);
+  const canSelectDepartment = role === 'admin' || role === 'manager';
+  const canSelectAgent = canSelectDepartment || role === 'supervisor';
+  const day = new Date(date + 'T00:00:00Z').getUTCDay();
+  const weekend = day === 0 || day === 6;
+  const filters = useQuery({
+    queryKey: ['laska-calendar-filters', email, role],
+    queryFn: ({ signal }) => apiGet<{ agents: RouteAgent[] }>('/api/laska/calendar/filters', {
+      authenticated: true,
+      signal,
+    }),
+    enabled: canSelectAgent,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  const agents = filters.data?.agents ?? [];
+  const departments = [...new Set(agents.flatMap(item => item.departments))].sort((a, b) => a.localeCompare(b, 'uk'));
+  const availableAgents = department ? agents.filter(item => item.departments.includes(department)) : agents;
+  const selectedAgent = availableAgents.some(item => item.id === requestedAgent)
+    ? requestedAgent : availableAgents[0]?.id ?? '';
+
+  const data = useQuery({
+    queryKey: ['laska-calendar', email, date, department, selectedAgent],
+    queryFn: ({ signal }) => apiGet<CalendarResponse>('/api/laska/calendar', {
+      authenticated: true,
+      query: {
+        date,
+        agent: canSelectAgent ? selectedAgent : undefined,
+        department: canSelectDepartment ? department || undefined : undefined,
+      },
+      signal,
+    }),
+    enabled: !weekend && (!canSelectAgent || Boolean(selectedAgent)),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const stores = weekend ? [] : data.data?.stores ?? [];
+  const close = () => setActive(null);
+
+  return (
+    <section className={styles.page}
+      onKeyDown={event => { if (event.key === 'Escape') setTooltip(null); }}
+      onPointerDown={event => { if (event.target instanceof Element && !event.target.closest('.' + styles.average)) setTooltip(null); }}>
+      <div className={styles.toolbar}>
+        <RouteDatePicker date={date} onSelect={setDate} />
+        {canSelectAgent && <div className={styles.filters}>
+          {canSelectDepartment && <label>Відділ
+            <select value={department} disabled={!departments.length} onChange={event => {
+              setDepartment(event.target.value);
+              setRequestedAgent('');
+            }}>
+              <option value="">Усі відділи</option>
+              {departments.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>}
+          <label>Торговий агент
+            <select value={selectedAgent} disabled={!availableAgents.length} onChange={event => setRequestedAgent(event.target.value)}>
+              {!availableAgents.length && <option value="">{filters.isPending ? 'Завантажуємо…' : 'Немає доступних ТА'}</option>}
+              {availableAgents.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+            </select>
+          </label>
+        </div>}
+      </div>
+      {canSelectAgent && filters.isError && <div role="alert" className={styles.empty}>
+        <p>Не вдалося завантажити фільтри календаря.</p><button type="button" onClick={() => void filters.refetch()}>Повторити</button>
+      </div>}
+      {!weekend && data.isLoading && <Loader inline label="Завантажуємо маршрут…" />}
+      {!weekend && data.isError && <div role="alert" className={styles.empty}>
+        <p>{data.error.message}</p><button type="button" onClick={() => void data.refetch()}>Повторити</button>
+      </div>}
+      {weekend && <p className={styles.empty}><strong>Вихідний</strong> · Маршрути на суботу й неділю не заплановані.</p>}
+      {!weekend && !stores.length && (data.isSuccess || (canSelectAgent && filters.isSuccess && !selectedAgent)) &&
+        <p className={styles.empty}>На цю дату немає запланованого маршруту.</p>}
+      {!!stores.length && <div className={styles.stores}>
+        {stores.map((store, index) => {
+          const open = tooltip === store.id;
+          const help = 'calendar-average-' + store.id;
+          const address = [...new Set([store.locality_name, store.address].filter(Boolean))].join(' · ');
+          return (
+            <article className={styles.store} key={store.id}>
+              <div className={styles.identity}>
+                <span className={styles.stop}>{store.stop_order ?? index + 1}</span>
+                <div><h3>{store.store_name}</h3>{address && <p>{address}</p>}</div>
+              </div>
+              <div className={styles.buttons}>
+                <button type="button" onClick={() => setActive({ action: 'debt', store })}>Борги</button>
+                <button type="button" onClick={() => setActive({ action: 'history', store })}>Історія продажів</button>
+                <button
+                  type="button"
+                  className={store.has_equipment === false ? styles.noEquipment : undefined}
+                  onClick={() => setActive({ action: 'equipment', store })}
+                >
+                  {store.has_equipment === false ? 'Без обладнання' : 'Обладнання'}
+                </button>
+                <button type="button" onClick={() => setActive({ action: 'photo', store })}>Фотозвіт</button>
+              </div>
+              <div className={styles.orders}>
+                <div className={styles.average} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTooltip(null); }}>
+                  <button type="button" aria-describedby={help} aria-expanded={open} onClick={() => setTooltip(open ? null : store.id)}>
+                    {money(store.average)}
+                  </button>
+                  <span id={help} role="tooltip">Середнє замовлення за 10 попередніх тижнів</span>
+                </div>
+                <dl className={styles.groups} aria-label="Середнє за товарними групами">
+                  {store.groups.map(group => <div key={group.name}><dt>{group.name}</dt><dd>{money(group.value)}</dd></div>)}
+                </dl>
+              </div>
+            </article>
+          );
+        })}
+      </div>}
+      {active?.action === 'debt' && <Modal wide title={`Борги · ${active.store.store_name}`} onClose={close}>
+        <ReceivablesPage onBack={close} store={{ code: active.store.store_code, agent: active.store.agent_name }} />
+      </Modal>}
+      {active?.action === 'history' && <RouteHistoryPage database="laska" onBack={close} initialStore={{
+        code: active.store.store_code,
+        name: active.store.store_name,
+        agent: active.store.history_agent,
+        asOfDate: date,
+      }} />}
+      {active?.action === 'equipment' && <Modal wide title={`Обладнання · ${active.store.store_name}`} onClose={close}>
+        <EquipmentPage email={email} storeCode={active.store.store_code} />
+      </Modal>}
+      {active?.action === 'photo' && <Modal wide title="Фотозвіт" onClose={close}>
+        <LaskaPhotoReports email={email} mode="create" initialStore={active.store} />
+      </Modal>}
+    </section>
+  );
+}

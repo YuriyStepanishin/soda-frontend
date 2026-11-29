@@ -1,4 +1,8 @@
 import type { ReactNode } from 'react';
+import { dictionarySections } from '../DictionaryEditor/dictionarySections';
+
+const dictionaryIconIds = new Set(dictionarySections.map(section => `dictionary-${section.id}`));
+const dictionarySprite = `${import.meta.env.BASE_URL}icons/dictionary-sections.svg`;
 
 // Match the pictograms previously shown on the SODA home screen.
 const shapes: Record<string, ReactNode> = {
@@ -23,6 +27,8 @@ const shapes: Record<string, ReactNode> = {
 export default function SectionIcon({ id }: { id: string }) {
   return <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {shapes[id] ?? shapes.dictionaries}
+    {dictionaryIconIds.has(id)
+      ? <use href={`${dictionarySprite}#${id}`} />
+      : shapes[id] ?? shapes.dictionaries}
   </svg>;
 }

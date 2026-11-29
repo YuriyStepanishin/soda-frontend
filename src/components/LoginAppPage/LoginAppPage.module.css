@@ -191,14 +191,19 @@
   width: 100%;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid var(--soda-border);
+  border: 1px solid var(--soda-field-border);
   font: inherit;
-  background: var(--soda-paper);
-  --soda-text: var(--soda-ink);
-  --soda-muted: var(--soda-data-muted);
-  --soda-border: var(--soda-data-border);
-  --soda-surface: var(--soda-paper);
-  --soda-control: var(--soda-paper-raised);
+  background-color: var(--soda-field-bg);
+  color: var(--soda-field-text);
+}
+
+.databaseSelect option {
+  background-color: var(--soda-surface);
+  color: var(--soda-text);
+}
+
+.databaseSelect option:disabled {
+  color: var(--soda-muted);
 }
 
 .database strong {

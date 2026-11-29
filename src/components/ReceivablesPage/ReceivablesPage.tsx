@@ -55,11 +55,16 @@ function groupInvoices(rows: Receivable[]) {
   }
   return [...groups.values()];
 }
-export default function ReceivablesPage({ onBack }: { onBack: () => void }) {
+export default function ReceivablesPage({ onBack, store }: {
+  onBack: () => void;
+  store?: { code: string; agent: string };
+}) {
   const user = getAuthSession()?.user;
   const [filters, setFilters] = useState<DebtFilters>({
     representatives: [],
     search: '',
+    storeCode: store?.code,
+    storeAgent: store?.agent,
     statuses: allStatuses,
     page: 1,
   });
@@ -89,7 +94,17 @@ export default function ReceivablesPage({ onBack }: { onBack: () => void }) {
   const key = ['receivables', 'laska', user?.email ?? getAuthSession()?.email];
   const query = useQuery({
     queryKey: [...key, filters],
-    queryFn: ({ signal }) => fetchReceivables(filters, signal),
+    queryFn: async ({ signal }) => {
+      const firstPage = await fetchReceivables(filters, signal);
+      if (!store || firstPage.pagination.pages <= 1) return firstPage;
+
+      const rows = [...firstPage.rows];
+      for (let page = 2; page <= firstPage.pagination.pages; page += 1) {
+        const next = await fetchReceivables({ ...filters, page }, signal);
+        rows.push(...next.rows);
+      }
+      return { ...firstPage, rows };
+    },
     staleTime: 0,
     refetchInterval: 60000,
     refetchOnWindowFocus: true,
@@ -137,14 +152,14 @@ export default function ReceivablesPage({ onBack }: { onBack: () => void }) {
   const representatives = data?.options ?? [];
   const groups = groupInvoices(data?.rows ?? []);
   return (
-    <main className={styles.page}>
-      <header className={styles.header}>
+    <section className={styles.page}>
+      {!store && <header className={styles.header}>
         <div>
           <BackButton onBack={onBack} />
           <h1>Дебіторка</h1>
         </div>
 
-      </header>
+      </header>}
       {(query.error || importer.error) && (
         <p role="alert" className={styles.error}>
           {(query.error || importer.error)?.message}
@@ -160,7 +175,7 @@ export default function ReceivablesPage({ onBack }: { onBack: () => void }) {
           Дані станом на <strong>{shortDate(data.metadata.report_date)}</strong>
         </p>
       )}
-      {!!data?.metadata?.unmatched_routes && (
+      {!store && !!data?.metadata?.unmatched_routes && (
         <p className={styles.notice}>
           ПТТ без зіставленого агента: {data.metadata.unmatched_routes}. Ці
           борги доступні керівнику для перевірки.
@@ -182,13 +197,13 @@ export default function ReceivablesPage({ onBack }: { onBack: () => void }) {
           ].map(([label, value]) => (
             <article key={label}>
               <span>{label}</span>
-              <strong>{currency(Number(value))}</strong>
+              <strong>{currency(Number(value)).replace(/\s(?=[^\d\s]+$)/u, ' ')}</strong>
             </article>
           ))}
         </section>
       )}
 
-      <form
+      {!store && <form
         className={styles.filters}
         onSubmit={event => {
           event.preventDefault();
@@ -297,7 +312,7 @@ export default function ReceivablesPage({ onBack }: { onBack: () => void }) {
             </label>
           ))}
         </fieldset>
-      </form>
+      </form>}
       {query.isPending ? (
         <Loader />
       ) : data && !data.metadata ? (
@@ -406,7 +421,7 @@ export default function ReceivablesPage({ onBack }: { onBack: () => void }) {
                 </p>
               )}
             </div>
-            <nav className={styles.pagination} aria-label="Сторінки дебіторки">
+            {!store && <nav className={styles.pagination} aria-label="Сторінки дебіторки">
               <button
                 type="button"
                 disabled={filters.page <= 1 || query.isFetching}
@@ -430,10 +445,10 @@ export default function ReceivablesPage({ onBack }: { onBack: () => void }) {
               >
                 Далі
               </button>
-            </nav>
+            </nav>}
           </>
         )
       )}
-    </main>
+    </section>
   );
 }

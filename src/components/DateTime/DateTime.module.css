@@ -1,8 +1,56 @@
 
-.kyivDateTime { display: grid; gap: 4px; color: var(--soda-muted); font-size: 12px; text-align: right; }
-.kyivHeader { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
-.uaFlag { width: 16px; height: 10px; border-radius: 2px; background: linear-gradient(#2379f5 50%, #ffd84c 50%); }
-.kyivDateTimeLabel { font-weight: 600; }
-.kyivDateTimeValue { font-size: 22px; color: var(--soda-text); font-variant-numeric: tabular-nums; }
-.kyivQuote { display: none; }
-@media(max-width:600px) { .kyivDateTime { display: flex; gap: 8px; align-items: center; text-align: left; flex-wrap: wrap; } .kyivDateTimeValue { font-size: 15px; } .kyivHeader { display: none; } }
+.clock {
+  display: grid;
+  gap: 2px;
+  color: var(--soda-muted);
+  font-size: 11px;
+  line-height: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.city {
+  justify-self: end;
+  max-width: min(24ch, 32vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.time {
+  color: var(--soda-text);
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 21px;
+}
+
+.date::first-letter, .compactDate::first-letter {
+  text-transform: uppercase;
+}
+
+.compactDate {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .clock {
+    font-size: 10px;
+    line-height: 11px;
+  }
+
+  .time {
+    font-size: 16px;
+    line-height: 18px;
+  }
+}
+
+@media (max-width: 480px) {
+  .date {
+    display: none;
+  }
+
+  .compactDate {
+    display: block;
+  }
+}

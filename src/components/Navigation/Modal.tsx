@@ -2,7 +2,12 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './Modal.module.css';
 
-export default function Modal({ children, title, onClose }: { children: ReactNode; title: string; onClose: () => void }) {
+export default function Modal({ children, title, onClose, wide = false }: {
+  children: ReactNode;
+  title: string;
+  onClose: () => void;
+  wide?: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -13,7 +18,7 @@ export default function Modal({ children, title, onClose }: { children: ReactNod
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
-  return createPortal(<dialog ref={ref} className={styles.dialog} aria-label={title} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return createPortal(<dialog ref={ref} className={styles.dialog} data-wide={wide || undefined} aria-label={title} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className={styles.body}><header className={styles.header}><h2>{title}</h2><button type="button" onClick={onClose} aria-label={`Закрити: ${title}`}>✕</button></header>{children}</div>
   </dialog>, document.body);
 }

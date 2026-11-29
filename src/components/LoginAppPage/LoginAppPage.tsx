@@ -63,6 +63,7 @@ export default function LoginAppPage({
         {canSwitchDatabase ? (
           <select
             className={styles.databaseSelect}
+            aria-label="Компанія"
             value={activeDatabase}
             onChange={event => onSelectDatabase(event.target.value)}
           >

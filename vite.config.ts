@@ -81,6 +81,7 @@ export default defineConfig({
         'icons/camera-icon-64.svg',
         'icons/chart-icon-64.svg',
         'icons/ClientProduct.svg',
+        'icons/dictionary-sections.svg',
         'icons/gallery-icon-64.svg',
         'icons/soda-192.png',
         'icons/soda-512.png',
