@@ -11,11 +11,24 @@
 
 .city {
   justify-self: end;
-  max-width: min(24ch, 32vw);
+  max-width: min(100%, 24ch, 32vw);
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
 }
+
+.locationButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.locationButton:disabled { text-decoration: none; cursor: wait; }
 
 .time {
   color: var(--soda-text);

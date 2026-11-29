@@ -73,8 +73,13 @@
 }
 
 @media (max-width: 480px) {
+  .topbar { gap: 6px; }
+  .toolbar { flex-shrink: 1; min-width: 0; gap: 6px; }
+  .secondaryClock { min-width: 0; }
+  .secondaryClock > div { grid-template-columns: minmax(0, 1fr); }
+  .secondaryClock > div > :last-child { overflow: hidden; text-overflow: ellipsis; }
   .menuButton { min-width: 44px; }
-  .menuButtonLabel, .secondaryClock { display: none; }
+  .menuButtonLabel { display: none; }
 }
 
 @media screen and (min-width: 1024px) {

@@ -76,6 +76,7 @@ export default function CalendarPage({ email }: { email: string }) {
   const [date, setDate] = useState(() => kyivDate.format(new Date()));
   const [department, setDepartment] = useState('');
   const [requestedAgent, setRequestedAgent] = useState('');
+  const [includeSeasonal, setIncludeSeasonal] = useState(false);
   const [tooltip, setTooltip] = useState<string | null>(null);
   const [active, setActive] = useState<{ action: Action; store: Store } | null>(null);
   const role = getUserRole(email);
@@ -84,9 +85,10 @@ export default function CalendarPage({ email }: { email: string }) {
   const day = new Date(date + 'T00:00:00Z').getUTCDay();
   const weekend = day === 0 || day === 6;
   const filters = useQuery({
-    queryKey: ['laska-calendar-filters', email, role],
+    queryKey: ['laska-calendar-filters', email, role, includeSeasonal],
     queryFn: ({ signal }) => apiGet<{ agents: RouteAgent[] }>('/api/laska/calendar/filters', {
       authenticated: true,
+      query: { includeSeasonal },
       signal,
     }),
     enabled: canSelectAgent,
@@ -100,11 +102,12 @@ export default function CalendarPage({ email }: { email: string }) {
     ? requestedAgent : availableAgents[0]?.id ?? '';
 
   const data = useQuery({
-    queryKey: ['laska-calendar', email, date, department, selectedAgent],
+    queryKey: ['laska-calendar', email, date, department, selectedAgent, includeSeasonal],
     queryFn: ({ signal }) => apiGet<CalendarResponse>('/api/laska/calendar', {
       authenticated: true,
       query: {
         date,
+        includeSeasonal,
         agent: canSelectAgent ? selectedAgent : undefined,
         department: canSelectDepartment ? department || undefined : undefined,
       },
@@ -140,6 +143,13 @@ export default function CalendarPage({ email }: { email: string }) {
             </select>
           </label>
         </div>}
+        <label className={styles.seasonalToggle}>
+          <input type="checkbox" role="switch" checked={includeSeasonal} onChange={event => {
+            if (selectedAgent) setRequestedAgent(selectedAgent);
+            setIncludeSeasonal(event.target.checked);
+          }} />
+          Показати сезонних клієнтів
+        </label>
       </div>
       {canSelectAgent && filters.isError && <div role="alert" className={styles.empty}>
         <p>Не вдалося завантажити фільтри календаря.</p><button type="button" onClick={() => void filters.refetch()}>Повторити</button>

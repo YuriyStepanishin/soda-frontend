@@ -22,12 +22,16 @@ const compactDateFormatter = new Intl.DateTimeFormat('uk-UA', {
 
 function Settlement() {
   const [name, setName] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState(true);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const geolocation = globalThis.navigator?.geolocation;
 
   useEffect(() => {
-    if (!navigator.geolocation) return;
+    if (!geolocation) return;
 
     const controller = new AbortController();
-    navigator.geolocation.getCurrentPosition(
+    geolocation.getCurrentPosition(
       async ({ coords }) => {
         if (controller.signal.aborted) return;
 
@@ -41,17 +45,36 @@ function Settlement() {
             setName(place.settlement.trim());
           }
         } catch {
-          // The clock stays visible when the location lookup is unavailable.
+          // The user can retry a failed lookup from the header.
+        } finally {
+          if (!controller.signal.aborted) setPending(false);
         }
       },
-      () => {},
+      error => {
+        if (controller.signal.aborted) return;
+        setPermissionDenied(error.code === 1);
+        setPending(false);
+      },
       { timeout: 10_000, maximumAge: 300_000 },
     );
 
     return () => controller.abort();
-  }, []);
+  }, [attempt, geolocation]);
 
-  return name ? <span className={styles.city} title={name}>{name}</span> : null;
+  if (name) return <span className={styles.city} title={name}>{name}</span>;
+  if (!geolocation) return <span className={styles.city}>Геолокація недоступна</span>;
+
+  return <button
+    type="button"
+    className={`${styles.city} ${styles.locationButton}`}
+    disabled={pending}
+    title={permissionDenied ? 'Дозвольте геолокацію в налаштуваннях сайту і спробуйте ще раз' : undefined}
+    onClick={() => {
+      setPending(true);
+      setPermissionDenied(false);
+      setAttempt(value => value + 1);
+    }}
+  >{pending ? 'Визначаю місце…' : 'Визначити місце'}</button>;
 }
 
 export default function DateTime({ locationUser }: { locationUser: string | null }) {
