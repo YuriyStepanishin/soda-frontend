@@ -43,7 +43,7 @@ export default function PhotoGallery({ onBack }: Props) {
   const userRole = getUserRole(authEmail);
   const isSupervisor = userRole === 'supervisor';
   const isAgent = userRole === 'agent';
-  const canDelete = userRole === 'admin' || userRole === 'supervisor';
+  const canDelete = userRole === 'admin' || userRole === 'manager';
   const [deletedDriveIds, setDeletedDriveIds] = useState<Set<string>>(
     new Set()
   );
@@ -320,7 +320,7 @@ export default function PhotoGallery({ onBack }: Props) {
   };
 
   const confirmDeletePhoto = async () => {
-    if (!pendingDeletePhoto) return;
+    if (!canDelete || !pendingDeletePhoto) return;
 
     const photo = pendingDeletePhoto;
     if (photo.driveId) {
@@ -336,6 +336,7 @@ export default function PhotoGallery({ onBack }: Props) {
 
   const handleDeletePhoto = (photo: Photo, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canDelete) return;
     setPendingDeletePhoto(photo);
   };
 
@@ -497,7 +498,7 @@ export default function PhotoGallery({ onBack }: Props) {
         </div>
       )}
 
-      {pendingDeletePhoto && (
+      {canDelete && pendingDeletePhoto && (
         <Popup
           message={`Видалити фото для ТТ "${pendingDeletePhoto.store}"?\nФото буде видалене і в галереї, і на бекенді.`}
           onClose={() => setPendingDeletePhoto(null)}
