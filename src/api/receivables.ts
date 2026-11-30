@@ -39,6 +39,21 @@ export type ReceivablesResponse = {
   rows: Receivable[];
   pagination: { page: number; limit: number; total: number; pages: number };
 };
+export type ReceivableInvoice = {
+  store: string;
+  date: string;
+  number: string;
+  amount: number | null;
+  itemsTotal: number | null;
+  items: {
+    id: string;
+    code: string | null;
+    name: string;
+    quantity: number | null;
+    price: number | null;
+    amount: number | null;
+  }[];
+};
 export type DebtRepresentative = { agent: string | null; route: string };
 export type DebtFilters = {
   representatives: DebtRepresentative[];
@@ -80,4 +95,13 @@ export function importReceivables() {
     {},
     { authenticated: true, tenant: 'laska' }
   );
+}
+
+export function fetchReceivableInvoice({ id, date, number, store, route }: Receivable, signal?: AbortSignal) {
+  requireLaska();
+  return apiGet<ReceivableInvoice>(`/api/laska/receivables/invoices/${id}`, {
+    query: { date, number, store, route },
+    authenticated: true,
+    signal,
+  });
 }

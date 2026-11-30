@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAuthSession } from '../../api/auth';
 import {
+  fetchReceivableInvoice,
   fetchReceivables,
   importReceivables,
   type DebtFilters,
@@ -11,6 +12,7 @@ import {
   type Receivable,
 } from '../../api/receivables';
 import Loader from '../Loader/Loader';
+import Modal from '../Navigation/Modal';
 import styles from './ReceivablesPage.module.css';
 const labels: Record<DebtStatus, string> = {
   current: 'Поточна',
@@ -23,9 +25,50 @@ const currency = (value: number) =>
     value
   );
 const shortDate = (date: string) => date.split('-').reverse().join('.');
+const quantity = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 6 });
+const displayMoney = (value: number | null) => value === null ? '—' : currency(value);
 const representativeKey = (option: DebtRepresentative) =>
   JSON.stringify([option.agent, option.route]);
 const allStatuses = Object.keys(labels) as DebtStatus[];
+
+function InvoiceModal({ invoice, email, onClose }: {
+  invoice: Receivable;
+  email: string | undefined;
+  onClose: () => void;
+}) {
+  const query = useQuery({
+    queryKey: ['receivable-invoice', 'laska', email, invoice.id, invoice.date, invoice.number, invoice.store, invoice.route],
+    queryFn: ({ signal }) => fetchReceivableInvoice(invoice, signal),
+    retry: false,
+  });
+  const data = query.data;
+
+  return <Modal wide title={`${invoice.type === 'return' ? 'Повернення' : 'Накладна'} № ${invoice.number}`} onClose={onClose}>
+    <p>{data?.store ?? invoice.store} · {shortDate(data?.date ?? invoice.date)}</p>
+    <p>Сума документа <strong>{displayMoney(data ? data.amount : invoice.amount)}</strong></p>
+    {query.isPending && <Loader inline label="Завантажуємо позиції накладної…" />}
+    {query.isError && <div role="alert">
+      <p>{query.error.message}</p>
+      <button type="button" onClick={() => void query.refetch()}>Повторити</button>
+    </div>}
+    {data && (data.items.length ? <>
+      <div className={styles.invoiceItems}>
+        <table aria-label="Позиції накладної">
+          <thead><tr>
+            <th scope="col">Товар</th><th scope="col">Кількість</th><th scope="col">Ціна</th><th scope="col">Сума</th>
+          </tr></thead>
+          <tbody>{data.items.map(item => <tr key={item.id}>
+            <td>{item.name}{item.code && <small>{item.code}</small>}</td>
+            <td>{item.quantity === null ? '—' : quantity.format(item.quantity)}</td>
+            <td>{displayMoney(item.price)}</td>
+            <td>{displayMoney(item.amount)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <p>Разом за позиціями <strong>{displayMoney(data.itemsTotal)}</strong></p>
+    </> : <p role="status">Товарні позиції цієї накладної в даних продажів не знайдено.</p>)}
+  </Modal>;
+}
 function groupInvoices(rows: Receivable[]) {
   const groups = new Map<
     string,
@@ -69,6 +112,7 @@ export default function ReceivablesPage({ onBack, store }: {
     page: 1,
   });
   const [search, setSearch] = useState('');
+  const [activeInvoice, setActiveInvoice] = useState<Receivable | null>(null);
   const [minDaysInput, setMinDaysInput] = useState('');
   const [notice, setNotice] = useState('');
   const pickerRef = useRef<HTMLDetailsElement>(null);
@@ -384,7 +428,8 @@ export default function ReceivablesPage({ onBack, store }: {
                               data-label="Накладна"
                               className={styles.invoiceNumber}
                             >
-                              <strong>{row.number}</strong>
+                              <button type="button" className={styles.invoiceLink}
+                                onClick={() => setActiveInvoice(row)}>{row.number}</button>
                               {row.type === 'return' && (
                                 <small>Повернення</small>
                               )}
@@ -449,6 +494,7 @@ export default function ReceivablesPage({ onBack, store }: {
           </>
         )
       )}
+      {activeInvoice && <InvoiceModal invoice={activeInvoice} email={user?.email} onClose={() => setActiveInvoice(null)} />}
     </section>
   );
 }

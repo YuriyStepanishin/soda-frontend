@@ -77,6 +77,7 @@ export default function CalendarPage({ email }: { email: string }) {
   const [department, setDepartment] = useState('');
   const [requestedAgent, setRequestedAgent] = useState('');
   const [includeSeasonal, setIncludeSeasonal] = useState(false);
+  const [storeSearch, setStoreSearch] = useState('');
   const [tooltip, setTooltip] = useState<string | null>(null);
   const [active, setActive] = useState<{ action: Action; store: Store } | null>(null);
   const role = getUserRole(email);
@@ -118,6 +119,11 @@ export default function CalendarPage({ email }: { email: string }) {
     staleTime: 60_000,
   });
   const stores = weekend ? [] : data.data?.stores ?? [];
+  const searchWords = storeSearch.trim().toLocaleLowerCase('uk-UA').split(/\s+/).filter(Boolean);
+  const visibleStores = stores.map((store, index) => ({ store, index })).filter(({ store }) => {
+    const text = [store.store_name, store.store_code, store.locality_name, store.address].join(' ').toLocaleLowerCase('uk-UA');
+    return searchWords.every(word => text.includes(word));
+  });
   const close = () => setActive(null);
 
   return (
@@ -151,6 +157,11 @@ export default function CalendarPage({ email }: { email: string }) {
           Показати сезонних клієнтів
         </label>
       </div>
+      {!weekend && <label className={styles.storeSearch}>
+        Пошук торгової точки
+        <input type="search" value={storeSearch} onChange={event => setStoreSearch(event.target.value)}
+          placeholder="Назва, код або адреса" />
+      </label>}
       {canSelectAgent && filters.isError && <div role="alert" className={styles.empty}>
         <p>Не вдалося завантажити фільтри календаря.</p><button type="button" onClick={() => void filters.refetch()}>Повторити</button>
       </div>}
@@ -161,17 +172,19 @@ export default function CalendarPage({ email }: { email: string }) {
       {weekend && <p className={styles.empty}><strong>Вихідний</strong> · Маршрути на суботу й неділю не заплановані.</p>}
       {!weekend && !stores.length && (data.isSuccess || (canSelectAgent && filters.isSuccess && !selectedAgent)) &&
         <p className={styles.empty}>На цю дату немає запланованого маршруту.</p>}
-      {!!stores.length && <div className={styles.stores}>
-        {stores.map((store, index) => {
+      {!!stores.length && !visibleStores.length && <p className={styles.empty} role="status">Торгових точок за пошуком не знайдено.</p>}
+      {!!visibleStores.length && <div className={styles.stores}>
+        {visibleStores.map(({ store, index }) => {
           const open = tooltip === store.id;
           const help = 'calendar-average-' + store.id;
           const address = [...new Set([store.locality_name, store.address].filter(Boolean))].join(' · ');
           return (
-            <article className={styles.store} key={store.id}>
-              <div className={styles.identity}>
+            <details className={styles.store} key={JSON.stringify([date, selectedAgent, store.id])}>
+              <summary className={styles.identity}>
                 <span className={styles.stop}>{store.stop_order ?? index + 1}</span>
-                <div><h3>{store.store_name}</h3>{address && <p>{address}</p>}</div>
-              </div>
+                <span><strong>{store.store_name}</strong>{address && <small>{address}</small>}</span>
+                <span className={styles.chevron} aria-hidden="true">⌄</span>
+              </summary>
               <div className={styles.buttons}>
                 <button type="button" onClick={() => setActive({ action: 'debt', store })}>Борги</button>
                 <button type="button" onClick={() => setActive({ action: 'history', store })}>Історія продажів</button>
@@ -195,7 +208,7 @@ export default function CalendarPage({ email }: { email: string }) {
                   {store.groups.map(group => <div key={group.name}><dt>{group.name}</dt><dd>{money(group.value)}</dd></div>)}
                 </dl>
               </div>
-            </article>
+            </details>
           );
         })}
       </div>}

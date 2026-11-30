@@ -47,6 +47,14 @@
 .tableWrap td:first-child { white-space:nowrap; }
 .tableWrap small { display: block; margin-top: 5px; color: inherit; opacity: .85; }
 .amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.invoiceLink { padding: 4px 0; background: transparent; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.invoiceItems { overflow-x: auto; }
+.invoiceItems table { width: 100%; min-width: 390px; border-collapse: collapse; font-size: 14px; }
+.invoiceItems th,.invoiceItems td { padding: 9px; border-bottom: 1px solid var(--soda-border); text-align: right; }
+.invoiceItems th { background: var(--soda-control); }
+.invoiceItems th:first-child,.invoiceItems td:first-child { width: 100%; text-align: left; white-space: normal; }
+.invoiceItems td:not(:first-child) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.invoiceItems small { display: block; margin-top: 3px; color: var(--soda-muted); }
 .overdue { background:var(--debt-overdue-bg); color:var(--debt-overdue-text); }
 .penalty { background:var(--debt-penalty-bg); color:var(--debt-penalty-text); }
 .overdue td:first-child { box-shadow:inset 3px 0 #dc7c90; }
