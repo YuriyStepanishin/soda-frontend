@@ -29,11 +29,11 @@ export function debtStatus(record: MotivationRecord, buffer: number, asOf: strin
   const critical = record.balance > 0 && asOf > criticalDate;
   return { label: record.balance <= 0 ? 'Борг відсутній' : critical ? 'Критична прострочка' : asOf > due ? 'У межах буфера' : 'Строк не минув', critical, due, criticalDate };
 }
-export function blankRecord(): MotivationRecord { return { id: newId(), agent: '1', route: '', date: today(), direction: 'АКБ', actual: null, target: null, status: 'не перевірено', evidence: '', owner: '', recheck: '', issue: '', note: '', invoiceDate: '', term: 14, balance: '' }; }
+export function blankRecord(agent = '1'): MotivationRecord { return { id: newId(), agent, route: '', date: today(), direction: 'АКБ', actual: null, target: null, status: 'не перевірено', evidence: '', owner: '', recheck: '', issue: '', note: '', invoiceDate: '', term: 14, balance: '' }; }
 export function nextSteps(rows: MotivationRecord[], data: MotivationState, end: string) {
   const pending = rows.filter(r => r.status === 'не перевірено').length;
   const problems = rows.filter(r => r.status === 'проблема' || r.issue || r.direction === 'Дебіторка' && debtStatus(r, data.buffer, end).critical).length;
-  return [pending ? `Перевірити ${pending} непідтверджених записів і додати джерела.` : 'Зібрати підтверджені результати наступного періоду.', problems ? `Опрацювати ${problems} проблемних записів: призначити відповідальних і строки.` : 'Перевірити повноту результатів усіх 10 агентів.', 'Зіставити повторні перевірки та погодити тестові цілі перед розрахунком бонусів.'];
+  return [pending ? `Перевірити ${pending} непідтверджених записів і додати джерела.` : 'Зібрати підтверджені результати наступного періоду.', problems ? `Опрацювати ${problems} проблемних записів: призначити відповідальних і строки.` : 'Перевірити повноту результатів усіх агентів.', 'Зіставити повторні перевірки та погодити тестові цілі перед розрахунком бонусів.'];
 }
 export function buildReport(data: MotivationState, filters: MotivationFilters) {
   const rows = selectRows(data, filters), previous = selectRows(data, filters, true), range = periods(filters);
