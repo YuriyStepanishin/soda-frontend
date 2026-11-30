@@ -175,7 +175,7 @@ function MotivationWorkspace({ onBack }: { onBack: () => void }) {
           <button
             className={styles.primary}
             disabled={mutation.isPending}
-            onClick={() => setEditor({ record: blankRecord(), revision })}
+            onClick={() => setEditor({ record: blankRecord(filters.agent || data.agents[0].id), revision })}
           >
             ＋ Додати результат
           </button>
@@ -241,7 +241,7 @@ function MotivationWorkspace({ onBack }: { onBack: () => void }) {
             value={filters.agent}
             onChange={e => setFilters({ ...filters, agent: e.target.value })}
           >
-            <option value="">Усі 10 агентів</option>
+            <option value="">Усі агенти ({data.agents.length})</option>
             {data.agents.map(a => (
               <option key={a.id} value={a.id}>
                 {a.name}
@@ -395,7 +395,7 @@ function MotivationWorkspace({ onBack }: { onBack: () => void }) {
                   JSON.stringify(
                     [
                       {
-                        ...blankRecord(),
+                        ...blankRecord(filters.agent || data.agents[0].id),
                         id: undefined,
                         route: 'Вкажіть маршрут',
                       },
