@@ -759,6 +759,7 @@ export default function LaskaPhotoReports({
   initialStore?: Store;
 }) {
   const role = getUserRole(email);
+  const canDelete = role === 'admin' || role === 'manager';
   const [saved, setSaved] = useState(false);
   const [filters, setFilters] = useState(emptyFilters);
   const [applied, setApplied] = useState(emptyFilters);
@@ -800,6 +801,7 @@ export default function LaskaPhotoReports({
   }, [email, client]);
 
   async function deleteGalleryPhoto(report: Report, index: number) {
+    if (!canDelete) return;
     const key = report.id + ':' + index;
     setDeleting(key);
     try {
@@ -1266,7 +1268,7 @@ export default function LaskaPhotoReports({
                     </button>
                   </>
                 )}
-                {role !== 'brand_manager' && (
+                {canDelete && (
                   <button
                     type="button"
                     className={styles.galleryDelete}
@@ -1368,7 +1370,7 @@ export default function LaskaPhotoReports({
             </section>
           </div>
         )}
-      {confirmDelete && (
+      {canDelete && confirmDelete && (
         <AppDialog
           title="Видалити фото?"
           message="Фото буде назавжди видалене з Neon і Cloudinary. Цю дію не можна скасувати."
