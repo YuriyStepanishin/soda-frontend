@@ -84,3 +84,10 @@
   .tableWrap .overdue { box-shadow:inset 3px 0 #dc7c90; } .tableWrap .penalty { box-shadow:inset 4px 0 #d93054; }
   .statusCell span { font-size:13px; white-space:normal; }
 }
+
+/* Invoice-only viewport and touch scrolling; keep other dialogs unchanged. */
+:global(dialog):has(.invoiceItems) { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: hidden; touch-action: pan-y; }
+:global(dialog):has(.invoiceItems) > div { box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100vh - 34px); max-height: calc(100dvh - 34px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 0; }
+:global(dialog):has(.invoiceItems) > div > :not(.invoiceItems) { flex-shrink: 0; }
+.invoiceItems { flex: 1 1 auto; min-height: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.invoiceItems th { position: sticky; top: 0; z-index: 1; }
