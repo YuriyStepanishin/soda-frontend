@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Dexie, { type Table } from 'dexie';
 import imageCompression from 'browser-image-compression';
-import { apiGet, getActiveTenant } from '../../api/client';
+import { ApiError, apiGet, getActiveTenant } from '../../api/client';
 import { reverseLocation } from '../../api/reverseLocation';
 import { API_BASE_URL } from '../../api/config';
 import { AUTH_TOKEN_KEY, AUTH_USER_KEY } from '../../api/config';
@@ -84,7 +84,7 @@ function uploadPhotoReport(data: FormData): Promise<void> {
       if (xhr.status >= 200 && xhr.status < 300) {
         postQueueProgress(100);
         resolve();
-      } else reject(new Error('HTTP ' + xhr.status));
+      } else reject(new ApiError('HTTP ' + xhr.status, xhr.status));
     };
     xhr.send(data);
   });
@@ -150,7 +150,24 @@ async function processPhotoOutbox(): Promise<void> {
         await uploadPhotoReport(data);
         await photoOutbox.delete(item.id);
         window.dispatchEvent(new Event(queueEvent));
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) {
+          // Route imports can replace row IDs while the outlet code stays stable.
+          const store = item.store;
+          const { rows } = await apiGet<{ rows: Store[] }>(endpoint + '/stores', {
+            authenticated: true,
+            query: { search: store.store_code, agent: store.agent_name },
+          });
+          const matches = rows.filter(row =>
+            row.store_code === store.store_code && row.agent_name === store.agent_name
+          );
+          if (matches.length === 1 && matches[0].id !== store.id &&
+              currentEmail() === owner && getActiveTenant() === 'laska') {
+            await photoOutbox.update(item.id, { store: matches[0] });
+          }
+          // Keep the refused report and attempt the other reports this pass.
+          continue;
+        }
         // Do not delete the local copy on failure. Retry when online / app is active.
         break;
       }
