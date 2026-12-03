@@ -574,7 +574,7 @@ export default function ActiveCustomerBase({ onBack }: Props) {
   ]);
 
   const storeGoalsCards = useMemo<StoreGoalsCard[]>(() => {
-    if (stores.length === 0 || visiblePlanColumns.length === 0) return [];
+    if (stores.length === 0) return [];
 
     const salesByStore = new Map<string, Sale[]>();
     currentMonthRouteSales.forEach(sale => {
@@ -671,6 +671,29 @@ export default function ActiveCustomerBase({ onBack }: Props) {
     };
   }, [stores]);
 
+  const statusScope = JSON.stringify([
+    localStorage.getItem('activeTenant'), authEmail, today.toDateString(),
+  ]);
+  const [marks, setMarks] = useState<Record<string, boolean>>({});
+  const [saveFailed, setSaveFailed] = useState(false);
+  const statusKey = (store: string) => 'soda.routeDone:' + statusScope + ':' + store;
+  const completed = new Set(storeGoalsCards.filter(({ store }) => {
+    const key = statusKey(store);
+    return marks[key] ?? (localStorage.getItem(key) === '1');
+  }).map(({ store }) => store));
+
+  const toggleDone = (store: string) => {
+    const key = statusKey(store);
+    const done = !completed.has(store);
+    setMarks(previous => ({ ...previous, [key]: done }));
+    try {
+      if (done) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+    } catch {
+      setSaveFailed(true);
+    }
+  };
+
   const formatQty = (value: number) =>
     value.toLocaleString('uk-UA', {
       maximumFractionDigits: 2,
@@ -683,7 +706,11 @@ export default function ActiveCustomerBase({ onBack }: Props) {
     <div className={styles.container}>
       <BackButton onBack={onBack} />
       <header className={styles.header}>
-        <h2 className={styles.pageTitle}>Цілі маршрута</h2>
+        <h2 className={styles.pageTitle}>Цілі маршруту</h2>
+        <p className={styles.pageMeta} aria-live="polite">
+          <b>ТТ — {storeGoalsCards.length}</b> · Виконано — {completed.size} · Не виконано — {storeGoalsCards.length - completed.size}
+        </p>
+        {saveFailed && <p role="alert">Не вдалося зберегти позначку в браузері.</p>}
         <p className={styles.pageMeta}>
           Поточний день: <b>{getDateLabel(today)}</b>
         </p>
@@ -786,15 +813,17 @@ export default function ActiveCustomerBase({ onBack }: Props) {
       </section>
 
       <section className={styles.summaryCard}>
-        <div className={styles.goalsHeader}>Планові показники маршрута</div>
+        <div className={styles.goalsHeader}>Планові показники маршруту</div>
         {storeGoalsCards.length === 0 ? (
           <p className={styles.emptyCell}>
-            Немає планових показників для поточного фільтра.
+            Немає торгових точок для поточного фільтра.
           </p>
         ) : (
           <div className={styles.storeGoalsGrid}>
             {storeGoalsCards.map(storeCard => (
-              <article key={storeCard.store} className={styles.storeGoalCard}>
+              <article key={storeCard.store} className={styles.storeGoalCard}
+                style={{ border: completed.has(storeCard.store) ? '2px solid #16a34a' : '2px solid #ef4444' }}
+              >
                 <button
                   type="button"
                   className={styles.storeGoalToggle}
@@ -807,6 +836,20 @@ export default function ActiveCustomerBase({ onBack }: Props) {
                   <span className={styles.storeGoalToggleIcon}>
                     {expandedStores.includes(storeCard.store) ? '−' : '+'}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-label={'Виконано — ' + storeCard.store}
+                  aria-pressed={completed.has(storeCard.store)}
+                  onClick={() => toggleDone(storeCard.store)}
+                  style={{
+                    margin: '4px 12px 10px', minHeight: 44, padding: '6px 14px',
+                    border: 0, borderRadius: 10, cursor: 'pointer', color: '#fff',
+                    fontWeight: 600, background: completed.has(storeCard.store) ? '#15803d' : '#b91c1c',
+                  }}
+                >
+                  {completed.has(storeCard.store) ? '✓ Виконано' : '○ Не виконано'}
                 </button>
 
                 {expandedStores.includes(storeCard.store) && (
