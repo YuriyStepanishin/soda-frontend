@@ -1,4 +1,4 @@
-import { apiGet } from './client';
+import { apiGet, getActiveTenant } from './client';
 
 export type Sale = {
   місяць: string;
@@ -223,11 +223,13 @@ function appendJoinedValues(
   key: string,
   values: unknown
 ) {
-  // Backend expects list filters as comma-separated string values.
+  // Preserve commas inside LASKA outlet names.
   const normalizedValues = normalizeFilterValues(values);
 
   if (normalizedValues.length) {
-    query[key] = normalizedValues.join(',');
+    query[key] = key === 'stores' && getActiveTenant() === 'laska'
+      ? JSON.stringify(normalizedValues)
+      : normalizedValues.join(',');
   }
 }
 
