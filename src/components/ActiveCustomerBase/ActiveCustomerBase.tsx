@@ -674,20 +674,26 @@ export default function ActiveCustomerBase({ onBack }: Props) {
   const statusScope = JSON.stringify([
     localStorage.getItem('activeTenant'), authEmail, today.toDateString(),
   ]);
-  const [marks, setMarks] = useState<Record<string, boolean>>({});
+  const [marks, setMarks] = useState<Record<string, string>>({});
   const [saveFailed, setSaveFailed] = useState(false);
   const statusKey = (store: string) => 'soda.routeDone:' + statusScope + ':' + store;
-  const completed = new Set(storeGoalsCards.filter(({ store }) => {
+  const statuses = new Map(storeGoalsCards.map(({ store }) => {
     const key = statusKey(store);
-    return marks[key] ?? (localStorage.getItem(key) === '1');
-  }).map(({ store }) => store));
+    const value = marks[key] ?? localStorage.getItem(key);
+    return [store, value === '1' || value === '0' ? value : ''] as const;
+  }));
+  const doneCount = [...statuses.values()].filter(value => value === '1').length;
+  const failedCount = [...statuses.values()].filter(value => value === '0').length;
+  const borderColor = (store: string) => {
+    const status = statuses.get(store);
+    return status === '1' ? '#16a34a' : status === '0' ? '#ef4444' : 'var(--soda-border)';
+  };
 
-  const toggleDone = (store: string) => {
+  const setStatus = (store: string, value: string) => {
     const key = statusKey(store);
-    const done = !completed.has(store);
-    setMarks(previous => ({ ...previous, [key]: done }));
+    setMarks(previous => ({ ...previous, [key]: value }));
     try {
-      if (done) localStorage.setItem(key, '1');
+      if (value) localStorage.setItem(key, value);
       else localStorage.removeItem(key);
     } catch {
       setSaveFailed(true);
@@ -708,7 +714,7 @@ export default function ActiveCustomerBase({ onBack }: Props) {
       <header className={styles.header}>
         <h2 className={styles.pageTitle}>Цілі маршруту</h2>
         <p className={styles.pageMeta} aria-live="polite">
-          <b>ТТ — {storeGoalsCards.length}</b> · Виконано — {completed.size} · Не виконано — {storeGoalsCards.length - completed.size}
+          <b>ТТ — {storeGoalsCards.length}</b> · Виконано — {doneCount} · Не виконано — {failedCount} · Без позначки — {statuses.size - doneCount - failedCount}
         </p>
         {saveFailed && <p role="alert">Не вдалося зберегти позначку в браузері.</p>}
         <p className={styles.pageMeta}>
@@ -822,7 +828,7 @@ export default function ActiveCustomerBase({ onBack }: Props) {
           <div className={styles.storeGoalsGrid}>
             {storeGoalsCards.map(storeCard => (
               <article key={storeCard.store} className={styles.storeGoalCard}
-                style={{ border: completed.has(storeCard.store) ? '2px solid #16a34a' : '2px solid #ef4444' }}
+                style={{ borderWidth: 2, borderColor: borderColor(storeCard.store) }}
               >
                 <button
                   type="button"
@@ -838,19 +844,21 @@ export default function ActiveCustomerBase({ onBack }: Props) {
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  aria-label={'Виконано — ' + storeCard.store}
-                  aria-pressed={completed.has(storeCard.store)}
-                  onClick={() => toggleDone(storeCard.store)}
+                <select
+                  aria-label={'Статус виконання — ' + storeCard.store}
+                  value={statuses.get(storeCard.store) ?? ''}
+                  onChange={event => setStatus(storeCard.store, event.target.value)}
                   style={{
-                    margin: '4px 12px 10px', minHeight: 44, padding: '6px 14px',
-                    border: 0, borderRadius: 10, cursor: 'pointer', color: '#fff',
-                    fontWeight: 600, background: completed.has(storeCard.store) ? '#15803d' : '#b91c1c',
+                    marginTop: 6, minHeight: 44, maxWidth: '100%', padding: '6px 10px',
+                    border: '1px solid ' + borderColor(storeCard.store), borderRadius: 10,
+                    cursor: 'pointer', color: 'inherit', fontSize: 16,
+                    backgroundColor: 'var(--soda-surface)',
                   }}
                 >
-                  {completed.has(storeCard.store) ? '✓ Виконано' : '○ Не виконано'}
-                </button>
+                  <option value="">Без позначки</option>
+                  <option value="1">Виконано</option>
+                  <option value="0">Не виконано</option>
+                </select>
 
                 {expandedStores.includes(storeCard.store) && (
                   <div className={styles.storeGoalBody}>
