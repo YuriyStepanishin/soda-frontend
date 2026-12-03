@@ -9,6 +9,7 @@ type Agent = { id: string; name: string; departments: string[] };
 type Point = { agent_key: string; agent_name: string; store_code: string; store_name: string; locality_name: string | null; day: string; is_seasonal: boolean; weeks: number[] };
 type Report = { agents: Agent[]; groups: string[]; selectedAgent: string; currentWeek: string; rows: Point[] };
 const days = ['ПН','ВТ','СР','ЧТ','ПТ','СБ','НД'];
+const difference = (n:number) => (n>0?'+':'')+money(n);
 const money = (n: number) => n.toLocaleString('uk-UA', { maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const avg = (p: Point) => p.weeks.slice(0,10).reduce((a,b)=>a+b,0)/10;
 const active = (p: Point) => p.weeks.slice(0,10).filter(v=>v>0).length;
@@ -34,6 +35,7 @@ export default function RouteSalesPage({email}:{email:string}) {
   const [zero,setZero]=useState(false);
   const [decline,setDecline]=useState(false);
   const [view,setView]=useState<'auto'|'table'|'cards'>('auto');
+  const [historyOpen,setHistoryOpen]=useState(false);
   const [metric,setMetric]=useState<'uah'|'kg'>('uah');
   const unit=metric==='kg'?'кг':'грн';
   const [exporting,setExporting]=useState(false);
@@ -65,26 +67,30 @@ export default function RouteSalesPage({email}:{email:string}) {
       const ws=wb.addWorksheet((agents.find(a=>a.id===data.selectedAgent)?.name??'Маршрути').slice(0,31),{views:[{state:'frozen',xSplit:3,ySplit:3}]});
       ws.addRow(['Продажі по маршрутах, '+unit]);
       ws.addRow(['Група: '+(group||'Усі')+' | Поточний тиждень незавершений']);
-      ws.addRow(['День тижня','Торгова точка','Населений пункт',...labels,'Середнє','Активність']);
-      ws.mergeCells('A1:P1');ws.mergeCells('A2:P2');
+      ws.addRow(['День тижня','Торгова точка','Населений пункт',...labels.slice(0,10),'Сер.',labels[10],'+/−','Акт.']);
+      ws.mergeCells('A1:Q1');ws.mergeCells('A2:Q2');
       ws.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'},size:15};
       ws.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF217346'}};
       ws.getRow(3).font={bold:true,color:{argb:'FFFFFFFF'}};
       ws.getRow(3).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF217346'}};
       for(const p of visible){
-        const r=ws.addRow([p.day,p.store_name,p.locality_name??'',...p.weeks,avg(p),active(p)]);
-        for(let i=4;i<=15;i++)r.getCell(i).numFmt='#,##0.00';
+        const r=ws.addRow([p.day,p.store_name,p.locality_name??'',...p.weeks.slice(0,10),avg(p),p.weeks[10],p.weeks[10]-p.weeks[9],active(p)]);
+        for(let i=4;i<=16;i++)r.getCell(i).numFmt='#,##0.00';
         for(let i=4;i<=13;i++)if(r.getCell(i).value===0)r.getCell(i).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFBE3E3'}};
         if(p.is_seasonal)for(let i=1;i<=3;i++)r.getCell(i).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF0B3'}};
-        r.getCell(14).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFDCEAFF'}};
+        r.getCell(15).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFDCEAFF'}};
       }
       const end=ws.rowCount;
-      ws.autoFilter={from:{row:3,column:1},to:{row:end,column:16}};
+      ws.autoFilter={from:{row:3,column:1},to:{row:end,column:17}};
       const sum=ws.addRow(['','РАЗОМ','','','','','','','','','','','','','','']);
-      for(let i=4;i<=14;i++){const c=ws.getColumn(i).letter;sum.getCell(i).value={formula:'SUBTOTAL(109,'+c+'4:'+c+end+')',result:totals[i-4]};sum.getCell(i).numFmt='#,##0.00';}
-      sum.getCell(15).value={formula:'AVERAGE(D'+sum.number+':M'+sum.number+')',result:average};
+      for(const i of [...Array.from({length:10},(_,j)=>j+4),15]){const c=ws.getColumn(i).letter;sum.getCell(i).value={formula:'SUBTOTAL(109,'+c+'4:'+c+end+')',result:totals[i===15?10:i-4]};sum.getCell(i).numFmt='#,##0.00';}
+      sum.getCell(14).value={formula:'AVERAGE(D'+sum.number+':M'+sum.number+')',result:average};
+      sum.getCell(16).value={formula:'O'+sum.number+'-M'+sum.number,result:totals[10]-totals[9]};
+      for(const i of [14,16])sum.getCell(i).numFmt='#,##0.00';
       sum.font={bold:true};sum.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFD5EBD7'}};
       ws.columns.forEach((c,i)=>{c.width=i===1?42:i===2?18:i===0?8:12;});
+      ws.properties.outlineProperties={summaryRight:true,summaryBelow:true};
+      for(let i=4;i<=12;i++){ws.getColumn(i).outlineLevel=1;ws.getColumn(i).hidden=!historyOpen;}
       ws.pageSetup={paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'1:3'};
       const buffer=await wb.xlsx.writeBuffer();
       const url=URL.createObjectURL(new Blob([new Uint8Array(buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
@@ -113,15 +119,15 @@ export default function RouteSalesPage({email}:{email:string}) {
       <div><small>Середнє за тиждень</small><strong>{money(average)} {unit}</strong></div>
       <div><small>Поточний тиждень</small><strong>{money(totals[10])} {unit}</strong><small>Незавершений</small></div>
     </div>
-    <div className={styles.buttons}>{(['uah','kg'] as const).map(m=><button type="button" key={m} aria-pressed={metric===m} onClick={()=>setMetric(m)}>{m==='uah'?'грн':'кг'}</button>)}{(['auto','table','cards'] as const).map(v=><button type="button" key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{{auto:'Авто',table:'Таблиця',cards:'Картки'}[v]}</button>)}</div>
+    <div className={styles.buttons}>{(['uah','kg'] as const).map(m=><button type="button" key={m} aria-pressed={metric===m} onClick={()=>setMetric(m)}>{m==='uah'?'грн':'кг'}</button>)}{(['auto','table','cards'] as const).map(v=><button type="button" key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{{auto:'Авто',table:'Таблиця',cards:'Картки'}[v]}</button>)}<button type="button" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(v=>!v)}>{historyOpen?'− Згорнути історію':'+ Розгорнути історію'}</button></div>
     {!visible.length&&<p>Торгових точок за фільтрами немає.</p>}
-    <div className={styles[view]}><div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>День</th><th>Торгова точка</th><th>Населений пункт</th>{labels.map((l,i)=><th key={l} className={i===10?styles.current:undefined}>{l}</th>)}<th>Середнє</th><th>Активність</th></tr></thead><tbody>
-      {days.map(d=>{const rr=visible.filter(r=>r.day===d);return rr.length>0&&<DayRows key={d} day={d} rows={rr}/>;})}
-      </tbody><tfoot><tr><th colSpan={3}>Разом</th>{totals.map((v,i)=><th key={i}>{money(v)}</th>)}<th>{money(average)}</th><th>—</th></tr></tfoot></table></div>
-      <div className={styles.cardsWrap}>{days.map(d=>{const rr=visible.filter(r=>r.day===d);return rr.length>0&&<section key={d}><h3>{d} · {rr.length} ТТ · {money(total(rr,10))} {unit}</h3>{rr.map(p=><details className={styles.point} key={p.agent_key+':'+p.store_code+':'+p.day}><summary><strong>{p.store_name}</strong><small>{p.locality_name||'Без населеного пункту'}{p.is_seasonal?' · Сезонна':''}</small><div className={styles.cardMetrics}><span>Середнє <b>{money(avg(p))}</b></span><span>Поточний <b>{money(p.weeks[10])}</b></span><span>{active(p)}/10</span></div><div className={styles.heat}>{p.weeks.map((v,i)=><span key={i} title={labels[i]+': '+money(v)} className={i===10?styles.current:v>0?styles.good:styles.missing}/>)}</div></summary><div className={styles.chart}>{p.weeks.map((v,i)=><div key={i}><small>{money(v)}</small><span className={i===10?styles.current:v>0?styles.good:styles.missing} style={{height:Math.max(3,Math.max(0,v)/Math.max(1,...p.weeks)*64)}}/><small>{labels[i].slice(0,5)}</small></div>)}</div></details>)}</section>;})}</div>
+    <div className={styles[view]}><div className={styles.tableWrap}><table className={styles.table} data-history-open={historyOpen}><thead><tr><th>День</th><th>Торгова точка</th><th>Населений пункт</th>{historyOpen&&labels.slice(0,9).map(l=><th key={l}>{l}</th>)}<th>{labels[9]}</th><th>Сер.</th><th className={styles.current}>{labels[10]}</th><th title="Поточний мінус попередній тиждень">+/−</th><th>Акт.</th></tr></thead><tbody>
+      {days.map(d=>{const rr=visible.filter(r=>r.day===d);return rr.length>0&&<DayRows key={d} day={d} rows={rr} historyOpen={historyOpen}/>;})}
+      </tbody><tfoot><tr><th colSpan={3}>Разом</th>{historyOpen&&totals.slice(0,9).map((v,i)=><th key={i}>{money(v)}</th>)}<th>{money(totals[9])}</th><th>{money(average)}</th><th className={styles.current}>{money(totals[10])}</th><th className={totals[10]-totals[9]>0?styles.positive:totals[10]-totals[9]<0?styles.negative:undefined}>{difference(totals[10]-totals[9])}</th><th>—</th></tr></tfoot></table></div>
+      <div className={styles.cardsWrap}>{days.map(d=>{const rr=visible.filter(r=>r.day===d);return rr.length>0&&<section key={d}><h3>{d} · {rr.length} ТТ · {money(total(rr,10))} {unit}</h3>{rr.map(p=><details className={styles.point} key={p.agent_key+':'+p.store_code+':'+p.day}><summary><strong>{p.store_name}</strong><small>{p.locality_name||'Без населеного пункту'}{p.is_seasonal?' · Сезонна':''}</small><div className={styles.cardMetrics}><span>Попередній <b>{money(p.weeks[9])}</b></span><span>Середнє <b>{money(avg(p))}</b></span><span>Поточний <b>{money(p.weeks[10])}</b></span><span>+/− <b className={p.weeks[10]>p.weeks[9]?styles.positive:p.weeks[10]<p.weeks[9]?styles.negative:undefined}>{difference(p.weeks[10]-p.weeks[9])}</b></span><span>{active(p)}/10</span></div><div className={styles.heat}>{p.weeks.map((v,i)=><span key={i} title={labels[i]+': '+money(v)} className={i===10?styles.current:v>0?styles.good:styles.missing}/>)}</div></summary><div className={styles.chart}>{p.weeks.map((v,i)=><div key={i}><small>{money(v)}</small><span className={i===10?styles.current:v>0?styles.good:styles.missing} style={{height:Math.max(3,Math.max(0,v)/Math.max(1,...p.weeks)*64)}}/><small>{labels[i].slice(0,5)}</small></div>)}</div></details>)}</section>;})}</div>
     </div></>}
   </section>;
 }
-function DayRows({day,rows}:{day:string;rows:Point[]}){
- return <>{rows.map(p=><tr key={p.agent_key+':'+p.store_code+':'+p.day}><td>{day}</td><td className={p.is_seasonal?styles.seasonal:undefined}>{p.store_name}</td><td>{p.locality_name}</td>{p.weeks.map((v,i)=><td key={i} className={i===10?styles.current:v===0?styles.missing:undefined}>{money(v)}</td>)}<td>{money(avg(p))}</td><td>{active(p)}/10</td></tr>)}<tr className={styles.subtotal}><th colSpan={3}>Разом {day}</th>{Array.from({length:11},(_,i)=><td key={i}>{money(total(rows,i))}</td>)}<td>{money(rows.reduce((s,p)=>s+avg(p),0))}</td><td>—</td></tr></>;
+function DayRows({day,rows,historyOpen}:{day:string;rows:Point[];historyOpen:boolean}){
+ return <>{rows.map(p=><tr key={p.agent_key+':'+p.store_code+':'+p.day}><td>{day}</td><td className={p.is_seasonal?styles.seasonal:undefined}>{p.store_name}</td><td>{p.locality_name}</td>{historyOpen&&p.weeks.slice(0,9).map((v,i)=><td key={i} className={v===0?styles.missing:undefined}>{money(v)}</td>)}<td className={p.weeks[9]===0?styles.missing:undefined}>{money(p.weeks[9])}</td><td>{money(avg(p))}</td><td className={styles.current}>{money(p.weeks[10])}</td><td className={p.weeks[10]>p.weeks[9]?styles.positive:p.weeks[10]<p.weeks[9]?styles.negative:undefined}>{difference(p.weeks[10]-p.weeks[9])}</td><td>{active(p)}/10</td></tr>)}<tr className={styles.subtotal}><th colSpan={3}>Разом {day}</th>{historyOpen&&Array.from({length:9},(_,i)=><td key={i}>{money(total(rows,i))}</td>)}<td>{money(total(rows,9))}</td><td>{money(rows.reduce((s,p)=>s+avg(p),0))}</td><td className={styles.current}>{money(total(rows,10))}</td><td className={total(rows,10)>total(rows,9)?styles.positive:total(rows,10)<total(rows,9)?styles.negative:undefined}>{difference(total(rows,10)-total(rows,9))}</td><td>—</td></tr></>;
 }
