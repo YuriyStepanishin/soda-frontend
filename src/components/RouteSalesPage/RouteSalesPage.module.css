@@ -21,3 +21,13 @@
 @media(min-width:1100px){.tableWrap table{min-width:0}.filters{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media(max-width:760px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.page{padding:.4rem}}
 @media(max-width:380px){.filters{grid-template-columns:1fr}}
+
+/* Compact summary uses the available width; historical columns scroll only when expanded. */
+.tableWrap table[data-history-open="false"]{min-width:0;width:100%;table-layout:fixed}
+.tableWrap table[data-history-open="false"] th:first-child{width:6%}
+.tableWrap table[data-history-open="false"] th:nth-child(2){width:30%}
+.tableWrap table[data-history-open="false"] th:nth-child(3){width:15%}
+.tableWrap table[data-history-open="false"] th:nth-last-child(2){width:12%}
+.tableWrap table[data-history-open="false"] th:last-child{width:8%}
+.tableWrap table[data-history-open="true"]{min-width:1100px}
+.positive{color:#16854b;font-weight:600}.negative{color:#c43b3b;font-weight:600}
