@@ -15,9 +15,9 @@ const active = (p: Point) => p.weeks.slice(0,10).filter(v=>v>0).length;
 const total = (rows: Point[], i: number) => rows.reduce((a,p)=>a+(p.weeks[i]??0),0);
 const labelsFor = (monday: string) => Array.from({length:11},(_,i)=>{
   const d = new Date(monday+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+(i-10)*7);
-  const end = new Date(d); end.setUTCDate(end.getUTCDate()+6);
-  const fmt = (x: Date) => x.toLocaleDateString('uk-UA',{day:'2-digit',month:'2-digit',timeZone:'UTC'});
-  return fmt(d)+'–'+fmt(end);
+  const thursday = new Date(d); thursday.setUTCDate(d.getUTCDate()+3);
+  const yearStart = Date.UTC(thursday.getUTCFullYear(),0,1);
+  return 'W'+String(Math.ceil(((thursday.getTime()-yearStart)/86400000+1)/7)).padStart(2,'0');
 });
 
 export default function RouteSalesPage({email}:{email:string}) {
@@ -34,13 +34,14 @@ export default function RouteSalesPage({email}:{email:string}) {
   const [zero,setZero]=useState(false);
   const [decline,setDecline]=useState(false);
   const [view,setView]=useState<'auto'|'table'|'cards'>('auto');
-  const [activity,setActivity]=useState(false);
+  const [metric,setMetric]=useState<'uah'|'kg'>('uah');
+  const unit=metric==='kg'?'кг':'грн';
   const [exporting,setExporting]=useState(false);
   const [exportError,setExportError]=useState('');
   const report=useQuery({
-    queryKey:['laska-route-sales',email,department,agent,group],
+    queryKey:['laska-route-sales',email,department,agent,group,metric],
     queryFn:({signal})=>apiGet<Report>('/api/laska/route-sales',{
-      authenticated:true,signal,query:{department:selectDepartment?department||undefined:undefined,agent:selectAgent?agent||undefined:undefined,group:group||undefined}
+      authenticated:true,signal,query:{department:selectDepartment?department||undefined:undefined,agent:selectAgent?agent||undefined:undefined,group:group||undefined,metric}
     }),retry:false,staleTime:60_000
   });
   const data=report.data;
@@ -62,7 +63,7 @@ export default function RouteSalesPage({email}:{email:string}) {
       const {Workbook}=await import('exceljs');
       const wb=new Workbook();
       const ws=wb.addWorksheet((agents.find(a=>a.id===data.selectedAgent)?.name??'Маршрути').slice(0,31),{views:[{state:'frozen',xSplit:3,ySplit:3}]});
-      ws.addRow(['Продажі по маршрутах, грн']);
+      ws.addRow(['Продажі по маршрутах, '+unit]);
       ws.addRow(['Група: '+(group||'Усі')+' | Поточний тиждень незавершений']);
       ws.addRow(['День тижня','Торгова точка','Населений пункт',...labels,'Середнє','Активність']);
       ws.mergeCells('A1:P1');ws.mergeCells('A2:P2');
@@ -83,21 +84,22 @@ export default function RouteSalesPage({email}:{email:string}) {
       for(let i=4;i<=14;i++){const c=ws.getColumn(i).letter;sum.getCell(i).value={formula:'SUBTOTAL(109,'+c+'4:'+c+end+')',result:totals[i-4]};sum.getCell(i).numFmt='#,##0.00';}
       sum.getCell(15).value={formula:'AVERAGE(D'+sum.number+':M'+sum.number+')',result:average};
       sum.font={bold:true};sum.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFD5EBD7'}};
-      ws.columns.forEach((c,i)=>{c.width=i===1?58:i===2?24:i===0?16:16;});
+      ws.columns.forEach((c,i)=>{c.width=i===1?42:i===2?18:i===0?8:12;});
+      ws.pageSetup={paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:'1:3'};
       const buffer=await wb.xlsx.writeBuffer();
       const url=URL.createObjectURL(new Blob([new Uint8Array(buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-      const link=document.createElement('a');link.href=url;link.download='SODA_Продажі_маршрути_'+data.currentWeek+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      const link=document.createElement('a');link.href=url;link.download='SODA_Продажі_маршрути_'+data.currentWeek+'_'+metric+'.xlsx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch{setExportError('Не вдалося сформувати Excel. Спробуйте ще раз.');}finally{setExporting(false);}
   }
   return <section className={styles.page}>
-    <header className={styles.header}><div><h2>Продажі по маршрутах</h2><p>10 завершених тижнів + поточний · грн</p></div><button type="button" disabled={exporting||!visible.length||report.isFetching} onClick={()=>void exportExcel()}>{exporting?'Експорт…':'Excel ↓'}</button></header>
+    <header className={styles.header}><div><h2>Продажі по маршрутах</h2><p>10 завершених тижнів + поточний · {unit}</p></div><button type="button" disabled={exporting||!visible.length||report.isFetching} onClick={()=>void exportExcel()}>{exporting?'Експорт…':'Завантажити в Excel'}</button></header>
     <details className={styles.filterBox} open><summary>Фільтри</summary><div className={styles.filters}>
       {selectDepartment&&<label>Відділ<select value={department} onChange={e=>{setDepartment(e.target.value);changeAgent('');}}><option value="">Усі відділи</option>{departments.map(d=><option key={d}>{d}</option>)}</select></label>}
       {selectAgent&&<label>Торговий представник<select value={agent||data?.selectedAgent||''} onChange={e=>changeAgent(e.target.value)}>{!availableAgents.length&&<option value="">Немає маршрутів</option>}{availableAgents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
       <label>Населений пункт<select value={locality} onChange={e=>setLocality(e.target.value)}><option value="">Усі</option>{localities.map(l=><option key={l}>{l}</option>)}</select></label>
       <label>Група товарів<select value={group} onChange={e=>setGroup(e.target.value)}><option value="">Усі групи</option>{data?.groups.map(g=><option key={g}>{g}</option>)}</select></label>
       <label>Пошук ТТ<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Назва або код"/></label>
-    </div><div className={styles.buttons}>{['',...days].map(d=><button type="button" key={d} aria-pressed={day===d} onClick={()=>setDay(d)}>{d||'Усі дні'}</button>)}</div>
+    </div><div className={styles.buttons}>{['',...days.slice(0,5)].map(d=><button type="button" key={d} aria-pressed={day===d} onClick={()=>setDay(d)}>{d||'Усі дні'}</button>)}</div>
     <div className={styles.toggles}>
       <label><input type="checkbox" role="switch" checked={seasonal} onChange={e=>setSeasonal(e.target.checked)}/> Показати сезонних клієнтів</label>
       <label><input type="checkbox" role="switch" checked={zero} onChange={e=>setZero(e.target.checked)}/> Без продажів поточного тижня</label>
@@ -108,18 +110,18 @@ export default function RouteSalesPage({email}:{email:string}) {
     {exportError&&<p role="alert">{exportError}</p>}
     {data&&<><div className={styles.metrics}>
       <div><small>ТТ у вибірці</small><strong>{unique}</strong><small>{visible.length} маршрутних позицій</small></div>
-      <div><small>Середнє за тиждень</small><strong>{money(average)} грн</strong></div>
-      <div><small>Поточний тиждень</small><strong>{money(totals[10])} грн</strong><small>Незавершений</small></div>
+      <div><small>Середнє за тиждень</small><strong>{money(average)} {unit}</strong></div>
+      <div><small>Поточний тиждень</small><strong>{money(totals[10])} {unit}</strong><small>Незавершений</small></div>
     </div>
-    <div className={styles.buttons}>{(['auto','table','cards'] as const).map(v=><button type="button" key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{{auto:'Авто',table:'Таблиця',cards:'Картки'}[v]}</button>)}<button type="button" aria-pressed={activity} onClick={()=>setActivity(a=>!a)}>Карта активності</button></div>
+    <div className={styles.buttons}>{(['uah','kg'] as const).map(m=><button type="button" key={m} aria-pressed={metric===m} onClick={()=>setMetric(m)}>{m==='uah'?'грн':'кг'}</button>)}{(['auto','table','cards'] as const).map(v=><button type="button" key={v} aria-pressed={view===v} onClick={()=>setView(v)}>{{auto:'Авто',table:'Таблиця',cards:'Картки'}[v]}</button>)}</div>
     {!visible.length&&<p>Торгових точок за фільтрами немає.</p>}
     <div className={styles[view]}><div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>День</th><th>Торгова точка</th><th>Населений пункт</th>{labels.map((l,i)=><th key={l} className={i===10?styles.current:undefined}>{l}</th>)}<th>Середнє</th><th>Активність</th></tr></thead><tbody>
-      {days.map(d=>{const rr=visible.filter(r=>r.day===d);return rr.length>0&&<DayRows key={d} day={d} rows={rr} activity={activity}/>;})}
+      {days.map(d=>{const rr=visible.filter(r=>r.day===d);return rr.length>0&&<DayRows key={d} day={d} rows={rr}/>;})}
       </tbody><tfoot><tr><th colSpan={3}>Разом</th>{totals.map((v,i)=><th key={i}>{money(v)}</th>)}<th>{money(average)}</th><th>—</th></tr></tfoot></table></div>
-      <div className={styles.cardsWrap}>{days.map(d=>{const rr=visible.filter(r=>r.day===d);return rr.length>0&&<section key={d}><h3>{d} · {rr.length} ТТ · {money(total(rr,10))} грн</h3>{rr.map(p=><details className={styles.point} key={p.agent_key+':'+p.store_code+':'+p.day}><summary><strong>{p.store_name}</strong><small>{p.locality_name||'Без населеного пункту'}{p.is_seasonal?' · Сезонна':''}</small><div className={styles.cardMetrics}><span>Середнє <b>{money(avg(p))}</b></span><span>Поточний <b>{money(p.weeks[10])}</b></span><span>{active(p)}/10</span></div><div className={styles.heat}>{p.weeks.map((v,i)=><span key={i} title={labels[i]+': '+money(v)} className={i===10?styles.current:v>0?styles.good:styles.missing}/>)}</div></summary><div className={styles.chart}>{p.weeks.map((v,i)=><div key={i}><small>{money(v)}</small><span className={i===10?styles.current:v>0?styles.good:styles.missing} style={{height:Math.max(3,Math.max(0,v)/Math.max(1,...p.weeks)*64)}}/><small>{labels[i].slice(0,5)}</small></div>)}</div></details>)}</section>;})}</div>
+      <div className={styles.cardsWrap}>{days.map(d=>{const rr=visible.filter(r=>r.day===d);return rr.length>0&&<section key={d}><h3>{d} · {rr.length} ТТ · {money(total(rr,10))} {unit}</h3>{rr.map(p=><details className={styles.point} key={p.agent_key+':'+p.store_code+':'+p.day}><summary><strong>{p.store_name}</strong><small>{p.locality_name||'Без населеного пункту'}{p.is_seasonal?' · Сезонна':''}</small><div className={styles.cardMetrics}><span>Середнє <b>{money(avg(p))}</b></span><span>Поточний <b>{money(p.weeks[10])}</b></span><span>{active(p)}/10</span></div><div className={styles.heat}>{p.weeks.map((v,i)=><span key={i} title={labels[i]+': '+money(v)} className={i===10?styles.current:v>0?styles.good:styles.missing}/>)}</div></summary><div className={styles.chart}>{p.weeks.map((v,i)=><div key={i}><small>{money(v)}</small><span className={i===10?styles.current:v>0?styles.good:styles.missing} style={{height:Math.max(3,Math.max(0,v)/Math.max(1,...p.weeks)*64)}}/><small>{labels[i].slice(0,5)}</small></div>)}</div></details>)}</section>;})}</div>
     </div></>}
   </section>;
 }
-function DayRows({day,rows,activity}:{day:string;rows:Point[];activity:boolean}){
- return <>{rows.map(p=><tr key={p.agent_key+':'+p.store_code+':'+p.day}><td>{day}</td><td className={p.is_seasonal?styles.seasonal:undefined}>{p.store_name}</td><td>{p.locality_name}</td>{p.weeks.map((v,i)=><td key={i} className={i===10?styles.current:v===0?styles.missing:activity&&v>0?styles.good:undefined}>{activity?(v>0?'✓':i===10?'—':'×'):money(v)}</td>)}<td>{money(avg(p))}</td><td>{active(p)}/10</td></tr>)}<tr className={styles.subtotal}><th colSpan={3}>Разом {day}</th>{Array.from({length:11},(_,i)=><td key={i}>{money(total(rows,i))}</td>)}<td>{money(rows.reduce((s,p)=>s+avg(p),0))}</td><td>—</td></tr></>;
+function DayRows({day,rows}:{day:string;rows:Point[]}){
+ return <>{rows.map(p=><tr key={p.agent_key+':'+p.store_code+':'+p.day}><td>{day}</td><td className={p.is_seasonal?styles.seasonal:undefined}>{p.store_name}</td><td>{p.locality_name}</td>{p.weeks.map((v,i)=><td key={i} className={i===10?styles.current:v===0?styles.missing:undefined}>{money(v)}</td>)}<td>{money(avg(p))}</td><td>{active(p)}/10</td></tr>)}<tr className={styles.subtotal}><th colSpan={3}>Разом {day}</th>{Array.from({length:11},(_,i)=><td key={i}>{money(total(rows,i))}</td>)}<td>{money(rows.reduce((s,p)=>s+avg(p),0))}</td><td>—</td></tr></>;
 }
