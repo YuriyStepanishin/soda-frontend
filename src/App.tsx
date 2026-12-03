@@ -16,6 +16,7 @@ const MotivationPage = lazy(
 const ReceivablesPage = lazy(
   () => import('./components/ReceivablesPage/ReceivablesPage')
 );
+const RouteSalesPage = lazy(() => import('./components/RouteSalesPage/RouteSalesPage'));
 const CalendarPage = lazy(() => import('./components/CalendarPage/CalendarPage'));
 
 const HomePage = lazy(() => import('./components/HomePage/HomePage'));
@@ -117,6 +118,7 @@ export default function App() {
     | 'sales'
     | 'sales-by-days'
     | 'route-history'
+    | 'route-sales'
     | 'active-customer-base'
     | 'implementation'
     | 'store-check'
@@ -321,6 +323,9 @@ export default function App() {
   }
 
   function renderPage() {
+    if (page === 'route-sales' && canUseLaskaTools && email) {
+      return <Suspense fallback={<Loader />}><RouteSalesPage key={email} email={email} /></Suspense>;
+    }
     if (page === 'calendar' && canUseLaskaTools && email) {
       return <Suspense fallback={<Loader />}><CalendarPage email={email} /></Suspense>;
     }
@@ -827,6 +832,10 @@ export default function App() {
         }, 'sales'),
     });
   }
+  if (canUseLaskaTools) navigation.push({
+    id: 'route-sales', label: 'Продажі по маршрутах', symbol: 'sales', group: 'Аналітика',
+    onClick: () => runProtectedAction(() => { resetToHome(); setPage('route-sales'); }),
+  });
   if (canAccess('route-history'))
     navigation.push({
       id: 'route-history',
