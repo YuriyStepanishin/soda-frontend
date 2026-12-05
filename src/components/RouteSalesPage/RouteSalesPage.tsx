@@ -28,7 +28,7 @@ export default function RouteSalesPage({email}:{email:string}) {
   const [department,setDepartment]=useState('');
   const [agent,setAgent]=useState('');
   const [group,setGroup]=useState('');
-  const [locality,setLocality]=useState('');
+  const [selectedLocalities,setSelectedLocalities]=useState<ReadonlySet<string>>(()=>new Set());
   const [search,setSearch]=useState('');
   const [day,setDay]=useState('');
   const [seasonal,setSeasonal]=useState(false);
@@ -53,11 +53,17 @@ export default function RouteSalesPage({email}:{email:string}) {
   const availableAgents=agents.filter(a=>!department||a.departments.includes(department));
   const localities=[...new Set(rows.map(r=>r.locality_name??'').filter(Boolean))].sort((a,b)=>a.localeCompare(b,'uk'));
   const labels=data?labelsFor(data.currentWeek):[];
-  const visible=rows.filter(r=>(seasonal||!r.is_seasonal)&&(!day||r.day===day)&&(!locality||r.locality_name===locality)&&(!zero||r.weeks[10]<=0)&&(!decline||r.weeks[9]<avg(r))&&search.trim().toLocaleLowerCase('uk-UA').split(/\s+/).every(q=>[r.store_name,r.store_code,r.locality_name].join(' ').toLocaleLowerCase('uk-UA').includes(q)));
+  const visible=rows.filter(r=>(seasonal||!r.is_seasonal)&&(!day||r.day===day)&&(!selectedLocalities.size||selectedLocalities.has(r.locality_name??''))&&(!zero||r.weeks[10]<=0)&&(!decline||r.weeks[9]<avg(r))&&search.trim().toLocaleLowerCase('uk-UA').split(/\s+/).every(q=>[r.store_name,r.store_code,r.locality_name].join(' ').toLocaleLowerCase('uk-UA').includes(q)));
   const unique=new Set(visible.map(r=>r.agent_key+':'+r.store_code)).size;
   const totals=Array.from({length:11},(_,i)=>total(visible,i));
   const average=totals.slice(0,10).reduce((a,b)=>a+b,0)/10;
-  const changeAgent=(value:string)=>{setAgent(value);setLocality('');};
+  const changeAgent=(value:string)=>{setAgent(value);setSelectedLocalities(new Set());};
+  const toggleLocality=(name:string,checked:boolean)=>setSelectedLocalities(previous=>{
+    const next=new Set(previous);
+    if(checked)next.add(name);
+    else next.delete(name);
+    return next;
+  });
   async function exportExcel(){
     if(!data||!visible.length)return;
     setExporting(true);setExportError('');
@@ -102,7 +108,14 @@ export default function RouteSalesPage({email}:{email:string}) {
     <details className={styles.filterBox} open><summary>Фільтри</summary><div className={styles.filters}>
       {selectDepartment&&<label>Відділ<select value={department} onChange={e=>{setDepartment(e.target.value);changeAgent('');}}><option value="">Усі відділи</option>{departments.map(d=><option key={d}>{d}</option>)}</select></label>}
       {selectAgent&&<label>Торговий представник<select value={agent||data?.selectedAgent||''} onChange={e=>changeAgent(e.target.value)}>{!availableAgents.length&&<option value="">Немає маршрутів</option>}{availableAgents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
-      <label>Населений пункт<select value={locality} onChange={e=>setLocality(e.target.value)}><option value="">Усі</option>{localities.map(l=><option key={l}>{l}</option>)}</select></label>
+      <details className={styles.localityFilter}>
+        <summary>Населений пункт <span>{selectedLocalities.size?('Обрано: '+selectedLocalities.size):'Усі'}</span></summary>
+        <div className={styles.localityOptions}>
+          <button type="button" disabled={!selectedLocalities.size} onClick={()=>setSelectedLocalities(new Set())}>Скинути вибір</button>
+          {!localities.length&&<small>Немає населених пунктів</small>}
+          {localities.map(name=><label key={name}><input type="checkbox" checked={selectedLocalities.has(name)} onChange={e=>toggleLocality(name,e.target.checked)}/><span>{name}</span></label>)}
+        </div>
+      </details>
       <label>Група товарів<select value={group} onChange={e=>setGroup(e.target.value)}><option value="">Усі групи</option>{data?.groups.map(g=><option key={g}>{g}</option>)}</select></label>
       <label>Пошук ТТ<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Назва або код"/></label>
     </div><div className={styles.buttons}>{['',...days.slice(0,5)].map(d=><button type="button" key={d} aria-pressed={day===d} onClick={()=>setDay(d)}>{d||'Усі дні'}</button>)}</div>
