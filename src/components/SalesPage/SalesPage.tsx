@@ -23,7 +23,7 @@ import styles from './SalesPage.module.css';
 import BackButton from '../BackButton/BackButton';
 import Loader from '../Loader/Loader';
 import { getAuthSession } from '../../api/auth';
-import { saveSalesSettings } from '../../api/salesOffline';
+import { readSalesSettings, saveSalesSettings, salesOfflineScope } from '../../api/salesOffline';
 import SalesFilters from '../SalesFilters/SalesFilters';
 import SalesDetailed from '../SalesDetailed/SalesDetailed';
 import SalesComparison from '../SalesComparison/SalesComparison';
@@ -256,17 +256,27 @@ export default function SalesPage({
     const timer = window.setTimeout(() => setDebouncedFilterQuery(liveFilterQuery), 250);
     return () => window.clearTimeout(timer);
   }, [liveFilterQuery]);
+  const filterCacheScope = salesOfflineScope();
+  const filterCacheName = `sales-filter-options:${JSON.stringify(debouncedFilterQuery)}`;
   const { data: filtersData, isFetching: filtersFetching, error: filtersError } = useQuery({
-    queryKey: ['sales-filters', activeTenant, authScope, debouncedFilterQuery],
+    queryKey: ['sales-filters', activeTenant, authScope, debouncedFilterQuery, filterCacheScope],
     networkMode: 'always',
     refetchOnReconnect: 'always',
     retry: false,
-    queryFn: ({ signal }) => fetchSalesFilters(debouncedFilterQuery, signal),
+    queryFn: async ({ signal }) => {
+      const result = await fetchSalesFilters(debouncedFilterQuery, signal);
+      if (!signal.aborted && filterCacheScope && salesOfflineScope() === filterCacheScope) {
+        saveSalesSettings(filterCacheName, result);
+      }
+      return result;
+    },
     staleTime: 1000 * 60 * 5,
     enabled: isValidPeriod && !isReportReady,
     refetchOnWindowFocus: true,
     refetchInterval: 15 * 60 * 1000,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) =>
+      readSalesSettings<Awaited<ReturnType<typeof fetchSalesFilters>>>(filterCacheName) ??
+      (filterCacheScope && previousQuery?.queryKey[4] === filterCacheScope ? previous : undefined),
   });
 
 
@@ -377,7 +387,7 @@ export default function SalesPage({
   return (
     <div className={styles.container}>
       <BackButton onBack={handleBack} label={isReportReady ? 'До параметрів' : 'До головної'} />
-      {!isReportReady && filtersFetching && <Loader inline label="Завантаження фільтрів…" />}
+      {!isReportReady && filtersFetching && !filtersData && <Loader inline label="Завантаження фільтрів…" />}
       {!isReportReady && filtersError ? <p role="alert">{filtersError.message}</p> : null}
       <div className={`${styles.desktopLayout} ${!isReportReady ? styles.configurationLayout : ''}`}>
         {!isReportReady ? (
