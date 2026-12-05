@@ -144,8 +144,8 @@ function SalesFilter({
 }) {
   return (
     <div className={styles.filterGrid}>
-      {showDepartment && <label style={{ display: 'grid', gap: 6 }}>
-        <span style={{ fontSize: 12, color: 'var(--soda-muted)' }}>Відділ</span>
+      {showDepartment && <label>
+        <span>Відділ</span>
         <select
           value={department}
           onChange={e => onChangeDepartment(e.target.value)}
@@ -158,8 +158,8 @@ function SalesFilter({
           ))}
         </select>
       </label>}
-      {showAgent && <label style={{ display: 'grid', gap: 6 }}>
-        <span style={{ fontSize: 12, color: 'var(--soda-muted)' }}>ТП</span>
+      {showAgent && <label>
+        <span>ТП</span>
         <select value={agent} onChange={e => onChangeAgent(e.target.value)}>
           <option value="">Усі ТП</option>
           {agents.map(item => (
@@ -169,10 +169,8 @@ function SalesFilter({
           ))}
         </select>
       </label>}
-      <label style={{ display: 'grid', gap: 6 }}>
-        <span style={{ fontSize: 12, color: 'var(--soda-muted)' }}>
-          Дата від
-        </span>
+      <label>
+        <span>Дата від</span>
         <input
           type="date"
           value={dateFrom}
@@ -180,10 +178,8 @@ function SalesFilter({
           onChange={e => onChangeDateFrom(e.target.value)}
         />
       </label>
-      <label style={{ display: 'grid', gap: 6 }}>
-        <span style={{ fontSize: 12, color: 'var(--soda-muted)' }}>
-          Дата до
-        </span>
+      <label>
+        <span>Дата до</span>
         <input
           type="date"
           value={dateTo}

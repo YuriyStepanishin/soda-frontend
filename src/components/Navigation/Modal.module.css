@@ -6,3 +6,4 @@
 .header h2 { margin: 0; font-size: 19px; }
 .header button { flex: 0 0 44px; width: 44px; min-height: 44px; border: 1px solid var(--soda-border); border-radius: 12px; background: var(--soda-control); color: var(--soda-text); cursor: pointer; }
 .dialog button:focus-visible { outline: 3px solid var(--soda-accent); outline-offset: 2px; }
+.dialog { zoom: var(--soda-workspace-scale, 1); }

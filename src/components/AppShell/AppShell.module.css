@@ -1,12 +1,12 @@
 .shell { --soda-navigation-height: 0px; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--soda-bg); color: var(--soda-text); }
-.topbar { flex-shrink: 0; min-height: 72px; display: flex; align-items: center; gap: 16px; padding: max(10px, env(safe-area-inset-top, 0px)) max(24px, env(safe-area-inset-right, 0px)) 10px max(24px, env(safe-area-inset-left, 0px)); box-sizing: border-box; border-bottom: 1px solid var(--soda-border); background: var(--soda-nav); }
+.topbar { position: relative; flex-shrink: 0; min-height: 72px; display: flex; align-items: center; gap: 16px; padding: max(10px, env(safe-area-inset-top, 0px)) max(24px, env(safe-area-inset-right, 0px)) 10px max(24px, env(safe-area-inset-left, 0px)); box-sizing: border-box; border-bottom: 1px solid var(--soda-border); background: var(--soda-nav); }
 .heading { min-width: 0; display: grid; gap: 3px; }
 .heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
 .heading small { color: var(--soda-muted); font-size: 11px; }
 .toolbar { display: flex; flex-shrink: 0; align-items: center; gap: 12px; margin-left: auto; }
 .returnNavigation { display: flex; flex-shrink: 0; gap: 8px; }
 .back { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; min-width: 44px; padding: 8px 12px; border: 1px solid var(--soda-border); border-radius: 10px; background: var(--soda-control); color: var(--soda-text); cursor: pointer; font: inherit; font-size: 14px; }
-.content { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding: 16px; padding-bottom: max(24px, env(safe-area-inset-bottom, 0px)); }
+.content { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding: 16px; padding-bottom: max(24px, env(safe-area-inset-bottom, 0px)); zoom: var(--soda-workspace-scale, 1); }
 .themeSwitch { display: flex; padding: 3px; gap: 2px; background: var(--soda-control); border: 1px solid var(--soda-border); border-radius: 10px; }
 .themeSwitch button { display: flex; flex: 1; gap: 5px; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--soda-muted); cursor: pointer; font-size: 12px; }
 .themeSwitch button[aria-pressed='true'] { background: var(--soda-accent); color: var(--soda-on-accent); --soda-text: var(--soda-on-accent); --soda-muted: var(--soda-on-accent); }
@@ -31,12 +31,12 @@
 
 
 .menuButton{min-height:44px;padding:8px 12px;border:1px solid var(--soda-border);border-radius:10px;background:var(--soda-control);color:var(--soda-text);font:inherit;cursor:pointer}
-.sectionMenu{position:absolute;right:12px;top:calc(72px + env(safe-area-inset-top,0px));z-index:1200;width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 100px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--soda-border);border-radius:14px;background:var(--soda-surface);box-shadow:0 12px 32px rgba(0,0,0,.24);padding:10px}
+.sectionMenu{position:absolute;right:12px;top:100%;z-index:1200;width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 100px);overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--soda-border);border-radius:14px;background:var(--soda-surface);box-shadow:0 12px 32px rgba(0,0,0,.24);padding:10px}
 .menuLink{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;min-height:44px;padding:10px 12px;border:0;border-radius:8px;background:transparent;color:var(--soda-text);font:inherit;font-weight:650;cursor:pointer}
 .menuLink:hover{background:var(--soda-control)}
 .menuGroup{border-top:1px solid var(--soda-border)}
 .menuAccountTitle{font-size:14px;margin:12px 12px 6px}.menuAccount{padding:8px 12px;min-height:44px}
-@media(max-width:767px){.sectionMenu{top:calc(64px + env(safe-area-inset-top,0px));right:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 90px)}}
+@media(max-width:767px){.sectionMenu{right:8px;width:calc(100vw - 16px);max-height:calc(100dvh - 90px)}}
 @media print{.sectionMenu,.menuButton{display:none}}
 
 .menuVersion { margin-top: 12px; padding: 12px 14px; border-top: 1px solid var(--soda-border); color: var(--soda-muted); font-size: 12px; text-align: center; }
@@ -199,4 +199,36 @@
 
 @media print {
   .workspace { display: block; }
+}
+
+@media screen and (min-width: 1024px) and (pointer: fine) {
+  .topbar {
+    min-height: 58px;
+    gap: 12px;
+    padding-block: max(6px, env(safe-area-inset-top, 0px)) 6px;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+
+  .toolbar, .returnNavigation { gap: 6px; }
+  .back, .menuButton {
+    min-height: 34px;
+    min-width: 34px;
+    padding: 6px 9px;
+    font-size: 13px;
+  }
+
+  .back svg, .sidebarToggle svg { width: 16px; height: 16px; }
+  .themeSwitch { padding: 2px; }
+  .themeSwitch button { min-width: 32px; min-height: 30px; padding: 4px 7px; }
+  .themeSwitch button > span:first-child { font-size: 15px; }
+
+  .sidebar { flex-basis: 210px; gap: 6px; padding: 8px 6px; }
+  .sidebar[data-collapsed='true'] { flex-basis: 52px; }
+  .sidebarToggle { min-width: 32px; min-height: 32px; }
+  .sidebarSections { gap: 3px; }
+  .sidebarLink, .sidebarChild { gap: 8px; min-height: 36px; padding: 5px 8px; }
+  .sidebarChild { min-height: 32px; }
+  .sidebarChildren:not([hidden]) { padding-inline-start: 8px; }
+  .sidebarLink svg, .sidebarChild svg { flex-basis: 16px; width: 16px; min-width: 16px; height: 16px; }
+  .menuLink { min-height: 36px; padding-block: 7px; font-size: 13px; }
 }

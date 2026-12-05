@@ -175,27 +175,27 @@ export default function AppShell({ children, items, active, account, tenant, loc
           <span aria-hidden="true">☰</span><span className={styles.menuButtonLabel}> Меню</span>
         </button>
       </div>
+      <nav id="soda-section-menu" className={styles.sectionMenu} aria-label="Меню SODA" hidden={!menuOpen} aria-hidden={!menuOpen}>
+        <div className={styles.menuSections}>
+          <button type="button" className={styles.menuLink} onClick={() => navigate(items[0])}>⌂ Головна</button>
+          {sections.map(section => (
+            <div key={section.label} className={styles.menuGroup}>
+              <button type="button" className={styles.menuLink} onClick={() => openSection(section)} aria-current={activeSection === section.label ? 'page' : undefined}>
+                {section.label}
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className={styles.menuGroup} onClick={() => setMenuOpen(false)}>{account}</div>
+        <div className={styles.menuUpdate}>
+          <button type="button" className={styles.menuLink} disabled={updateState === 'checking'} aria-busy={updateState === 'checking'} onClick={() => void handleRefreshApp()}>
+            {updateState === 'checking' ? 'Перевірка…' : updateAvailable ? 'Встановити оновлення' : 'Перевірити оновлення'}
+          </button>
+          {updateMessage && <span role="status" aria-live="polite">{updateMessage}</span>}
+        </div>
+        <div className={styles.menuVersion}>SODA · v{__APP_VERSION__}</div>
+      </nav>
     </header>
-    <nav id="soda-section-menu" className={styles.sectionMenu} aria-label="Меню SODA" hidden={!menuOpen} aria-hidden={!menuOpen}>
-      <div className={styles.menuSections}>
-        <button type="button" className={styles.menuLink} onClick={() => navigate(items[0])}>⌂ Головна</button>
-        {sections.map(section => (
-          <div key={section.label} className={styles.menuGroup}>
-            <button type="button" className={styles.menuLink} onClick={() => openSection(section)} aria-current={activeSection === section.label ? 'page' : undefined}>
-              {section.label}
-            </button>
-          </div>
-        ))}
-      </div>
-      <div className={styles.menuGroup} onClick={() => setMenuOpen(false)}>{account}</div>
-      <div className={styles.menuUpdate}>
-        <button type="button" className={styles.menuLink} disabled={updateState === 'checking'} aria-busy={updateState === 'checking'} onClick={() => void handleRefreshApp()}>
-          {updateState === 'checking' ? 'Перевірка…' : updateAvailable ? 'Встановити оновлення' : 'Перевірити оновлення'}
-        </button>
-        {updateMessage && <span role="status" aria-live="polite">{updateMessage}</span>}
-      </div>
-      <div className={styles.menuVersion}>SODA · v{__APP_VERSION__}</div>
-    </nav>
     <div className={styles.workspace}>
       <aside className={styles.sidebar} data-collapsed={sidebarCollapsed}>
         <button

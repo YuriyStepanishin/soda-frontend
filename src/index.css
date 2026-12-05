@@ -19,3 +19,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--soda-accent); 
 .wrapper { width: 100%; max-width: 480px; margin: 0 auto; padding: 24px; }
 @media(max-width:480px) { .wrapper { padding: 16px; } }
 @media(prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+@media screen and (min-width: 768px) and (pointer: fine) {
+  :root { --soda-workspace-scale: 0.92; }
+}
+
+@media screen and (768px <= width <= 1280px) and (pointer: fine),
+       screen and (min-width: 768px) and (max-height: 800px) and (pointer: fine) {
+  :root { --soda-workspace-scale: 0.88; }
+}

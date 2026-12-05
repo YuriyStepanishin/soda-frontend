@@ -6,8 +6,8 @@
 
 .label {
   display: block;
-  margin-bottom: 6px;
-  font-size: 13px;
+  margin-bottom: var(--multiselect-label-gap, 6px);
+  font-size: var(--multiselect-label-size, 13px);
   font-weight: 700;
   color: var(--soda-text);
 }
@@ -17,7 +17,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: var(--multiselect-trigger-height, 44px);
   padding: 0 12px;
   background: var(--soda-field-bg);
   border: 1px solid var(--soda-field-border);

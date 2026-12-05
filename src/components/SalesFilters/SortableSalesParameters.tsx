@@ -15,10 +15,14 @@ function ParameterCard({ item, level, onToggle, draggable, onMove, canUp, canDow
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.field, disabled: !draggable });
+  // dnd-kit reports viewport coordinates, while CSS transforms use the card's local scale.
+  const cardTransform = transform
+    ? `translate3d(calc(${transform.x}px / var(--soda-workspace-scale, 1)), calc(${transform.y}px / var(--soda-workspace-scale, 1)), 0) ${CSS.Scale.toString(transform)}`
+    : undefined;
   return (
     <div ref={setNodeRef}
       className={`${item.checked ? styles.optionCardActive : styles.optionCard} ${styles.sortableParameter}`}
-      style={{ transform: CSS.Transform.toString(transform), transition, position: 'relative', zIndex: isDragging ? 2 : undefined, opacity: isDragging ? 0.7 : 1 }}>
+      style={{ transform: cardTransform, transition, position: 'relative', zIndex: isDragging ? 2 : undefined, opacity: isDragging ? 0.7 : 1 }}>
       <label className={styles.parameterLabel}>
         <input type="checkbox" checked={item.checked} onChange={() => onToggle(item.field)} />
         <span>{level ? `${level}. ` : ''}{item.label}</span>
