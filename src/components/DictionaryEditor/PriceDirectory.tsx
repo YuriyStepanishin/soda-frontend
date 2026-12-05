@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { readSalesSettings, saveSalesSettings, salesOfflineScope } from '../../api/salesOffline';
 import { reportDeliveryMessage, savePreparedReport, sharePreparedReport } from '../../utils/reportDelivery';
 import type { PreparedReportFile } from '../../utils/reportDelivery';
 import {
@@ -92,7 +93,7 @@ export default function PriceDirectory({
 }: {
   loadPrice: (signal: AbortSignal) => Promise<PriceSnapshot>;
 }) {
-  const [snapshot, setSnapshot] = useState<PriceSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<PriceSnapshot | null>(() => readSalesSettings<PriceSnapshot>('dictionary-price'));
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
@@ -107,17 +108,27 @@ export default function PriceDirectory({
 
   useEffect(() => {
     const controller = new AbortController();
+    const scope = salesOfflineScope();
     void loadPrice(controller.signal)
       .then(data => {
-        if (!controller.signal.aborted) setSnapshot(data);
+        if (!controller.signal.aborted && scope === salesOfflineScope()) {
+          setSnapshot(data);
+          saveSalesSettings('dictionary-price', data);
+          setError('');
+        }
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted && scope === salesOfflineScope()) {
+          if (reason && typeof reason === 'object' && 'status' in reason && (reason.status === 401 || reason.status === 403)) {
+            setSnapshot(null);
+            saveSalesSettings('dictionary-price', null);
+          }
           setError(
             reason instanceof Error
               ? reason.message
               : 'Не вдалося завантажити прайс.'
           );
+        }
       });
     return () => controller.abort();
   }, [loadPrice, attempt]);
@@ -185,7 +196,7 @@ export default function PriceDirectory({
     }
   }
 
-  if (error)
+  if (error && !snapshot)
     return (
       <>
         <p role="alert">{error}</p>
@@ -204,6 +215,7 @@ export default function PriceDirectory({
 
   return (
     <section className={styles.price} aria-label="Прайс ЛАСКА">
+      {error && <p role="alert">Збережений прайс: {error} <button type="button" onClick={() => setAttempt(value => value + 1)}>Повторити</button></p>}
       <p className={styles.muted}>Від {snapshot.date} · грн з ПДВ за одиницю</p>
       <div className={styles.controls}>
         <label>
