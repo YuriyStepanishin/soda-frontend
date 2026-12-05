@@ -32,7 +32,7 @@ const queryClient = new QueryClient({
 // Never persist mutations, authentication, invoice details or photo uploads.
 const persistentReadKeys = new Set([
   'laska-calendar-filters', 'laska-calendar', 'laska-route-sales',
-  'sales-by-days', 'sales-by-days-filters', 'motivation', 'photo-reports',
+  'sales-by-days', 'sales-by-days-filters', 'motivation', 'photo-reports', 'receivables',
 ]);
 const queryScopes = new WeakMap<object, string>();
 queryClient.getQueryCache().subscribe(event => {
@@ -43,14 +43,14 @@ queryClient.getQueryCache().subscribe(event => {
   const name = 'query-cache:' + query.queryHash;
   if (event.type === 'added') {
     queryScopes.set(query, scope);
-    const saved = readSalesSettings<{ data: unknown }>(name);
+    const saved = readSalesSettings<{ data: unknown; updatedAt?: number }>(name);
     if (saved && saved.data !== undefined && query.state.data === undefined) {
       // Mark restored data stale so the observer immediately revalidates it.
-      query.setState({ data: saved.data, dataUpdatedAt: 1, status: 'success' });
+      query.setState({ data: saved.data, dataUpdatedAt: saved.updatedAt ?? 1, status: 'success', isInvalidated: true });
     }
   } else if (event.type === 'updated' && event.action.type === 'success' &&
     queryScopes.get(query) === scope && query.state.data !== undefined) {
-    saveSalesSettings(name, { data: query.state.data });
+    saveSalesSettings(name, { data: query.state.data, updatedAt: query.state.dataUpdatedAt });
   } else if (event.type === 'updated' && event.action.type === 'error') {
     const error = query.state.error;
     const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 0;
