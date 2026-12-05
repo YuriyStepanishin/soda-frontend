@@ -1,6 +1,6 @@
 import { reorderVisibleParameters } from '../../utils/reportHierarchy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 
 import { prepareSalesReportFile } from '../../utils/exportSalesToExcel';
 import type { ResultsExportParams } from '../../utils/exportSalesToExcel';
