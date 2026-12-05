@@ -357,6 +357,7 @@ export default function ReceivablesPage({ onBack, store }: {
           ))}
         </fieldset>
       </form>}
+      {data && <p role="status">{query.dataUpdatedAt > 1 ? `Дані станом на ${new Date(query.dataUpdatedAt).toLocaleString('uk-UA')}` : 'Збережені дані (час оновлення невідомий)'}{query.isFetching ? ' · Оновлюємо…' : query.isError ? ' · Не вдалося оновити' : ''}</p>}
       {query.isPending ? (
         <Loader />
       ) : data && !data.metadata ? (
