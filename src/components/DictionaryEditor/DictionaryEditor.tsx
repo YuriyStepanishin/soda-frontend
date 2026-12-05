@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { API_BASE_URL, AUTH_TOKEN_KEY } from '../../api/config';
 import { queryKeys } from '../../api/queryKeys';
+import { readSalesSettings, saveSalesSettings, salesOfflineScope } from '../../api/salesOffline';
 import EquipmentPage from '../EquipmentPage/EquipmentPage';
 import SectionIcon from '../AppShell/SectionIcon';
 import AppDialog from '../Navigation/AppDialog';
@@ -39,7 +40,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
     signal,
   });
   const json = await response.json();
-  if (!response.ok) throw new Error(json.message || 'Помилка сервера');
+  if (!response.ok) throw Object.assign(new Error(json.message || 'Помилка сервера'), { status: response.status });
   return json as T;
 }
 
@@ -96,14 +97,20 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    setOptionsStatus('loading');
+    const scope = salesOfflineScope();
+    const cacheName = `dictionary-filters:${kind}`;
+    const cached = readSalesSettings<Record<string, string[]>>(cacheName);
+    if (cached) setOptions(cached);
+    setOptionsStatus(cached ? 'ready' : 'loading');
     void request<Record<string, string[]>>(`/api/admin/dictionaries/${kind}/filters`, 'GET', undefined, controller.signal)
       .then(data => {
         if (controller.signal.aborted) return;
+        if (scope !== salesOfflineScope()) return;
         setOptions(data);
+        saveSalesSettings(cacheName, data);
         setOptionsStatus('ready');
       })
-      .catch(() => { if (!controller.signal.aborted) setOptionsStatus('error'); });
+      .catch(error => { if (!controller.signal.aborted) { if (error?.status === 401 || error?.status === 403) { setOptions({}); saveSalesSettings(cacheName, null); } setOptionsStatus('error'); } });
     return () => controller.abort();
   }, [kind, optionsRetry, refresh]);
   const load = useCallback(async (signal: AbortSignal) => {
@@ -123,13 +130,22 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
       else params.set(field, kind === 'products' ? value.slice('value:'.length) : value);
     }
     if (kind === 'routes' && includeSeasonal) params.set('includeSeasonal', 'true');
+    const scope = salesOfflineScope();
+    const cacheName = `dictionary-rows:${kind}:${params}`;
+    const cached = page === 1 ? readSalesSettings<{ rows: Entry[]; total: number }>(cacheName) : null;
+    if (cached) {
+      setRows(cached.rows);
+      setTotal(cached.total);
+      setLoadedPage(1);
+    }
     try {
       const result = await request<{ rows: Entry[]; total: number }>(`/api/admin/dictionaries/${kind}?${params}`, 'GET', undefined, signal);
-      if (signal.aborted) return;
+      if (signal.aborted || scope !== salesOfflineScope()) return;
+      if (page === 1) saveSalesSettings(cacheName, result);
       setRows(previous => page === 1 ? result.rows : [...previous, ...result.rows]);
       setLoadedPage(page);
       setTotal(result.total);
-    } catch (e) { if (!signal.aborted) setError(e instanceof Error ? e.message : 'Помилка'); }
+    } catch (e) { if (!signal.aborted) { if (e && typeof e === 'object' && 'status' in e && (e.status === 401 || e.status === 403)) { setRows([]); setTotal(0); saveSalesSettings(cacheName, null); } setError(e instanceof Error ? e.message : 'Помилка'); } }
     finally { if (!signal.aborted) setLoading(false); }
   }, [kind, query, page, filters, includeSeasonal]);
   useEffect(() => {
