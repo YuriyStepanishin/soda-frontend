@@ -32,6 +32,7 @@ const queryClient = new QueryClient({
 // Never persist mutations, authentication, invoice details or photo uploads.
 const persistentReadKeys = new Set([
   'laska-calendar-filters', 'laska-calendar', 'laska-route-sales',
+  'sales-by-days', 'sales-by-days-filters', 'motivation', 'photo-reports',
 ]);
 const queryScopes = new WeakMap<object, string>();
 queryClient.getQueryCache().subscribe(event => {
@@ -50,6 +51,13 @@ queryClient.getQueryCache().subscribe(event => {
   } else if (event.type === 'updated' && event.action.type === 'success' &&
     queryScopes.get(query) === scope && query.state.data !== undefined) {
     saveSalesSettings(name, { data: query.state.data });
+  } else if (event.type === 'updated' && event.action.type === 'error') {
+    const error = query.state.error;
+    const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 0;
+    if (status === 401 || status === 403) {
+      saveSalesSettings(name, null);
+      query.setState({ data: undefined, dataUpdatedAt: 0 });
+    }
   }
 });
 
