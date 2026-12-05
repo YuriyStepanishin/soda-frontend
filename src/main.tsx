@@ -32,7 +32,7 @@ const queryClient = new QueryClient({
 // Never persist mutations, authentication, invoice details or photo uploads.
 const persistentReadKeys = new Set([
   'laska-calendar-filters', 'laska-calendar', 'laska-route-sales',
-  'sales-by-days', 'sales-by-days-filters', 'motivation', 'photo-reports', 'receivables',
+  'sales-by-days', 'sales-by-days-filters', 'motivation', 'photo-reports', 'receivables', 'equipment-stores',
 ]);
 const queryScopes = new WeakMap<object, string>();
 queryClient.getQueryCache().subscribe(event => {
