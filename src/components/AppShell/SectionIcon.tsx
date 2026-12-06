@@ -10,6 +10,16 @@ const shapes: Record<string, ReactNode> = {
   sales: <path d="M4 20V12M10 20V7M16 20v-5M22 20V3"/>,
   'sales-by-days': <path d="M3 3v18h18M7 15l4-5 4 3 5-7"/>,
   'route-history': <><circle cx="6" cy="16" r="3"/><circle cx="18" cy="7" r="3"/><path d="M9 16h5a4 4 0 0 0 4-4v-2"/></>,
+  // Map Up by Tabler Icons, Paweł Kuna (MIT).
+  'territory-sales': (
+    <>
+      <path d="M12 18.5l-3 -1.5l-6 3v-13l6 -3l6 3l6 -3v8.5" />
+      <path d="M9 4v13" />
+      <path d="M15 7v7.5" />
+      <path d="M19 22v-6" />
+      <path d="M22 19l-3 -3l-3 3" />
+    </>
+  ),
   motivation: <><path d="m3 17 6-6 4 4 8-9"/><path d="M15 6h6v6"/></>,
   'plan-targets': <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></>,
   receivables: <><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M7 3v4M17 3v4M7 15h4M15 15h2"/></>,
