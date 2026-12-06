@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Dexie, { type Table } from 'dexie';
 import imageCompression from 'browser-image-compression';
@@ -48,10 +54,17 @@ type Draft = {
 const database = new Dexie('SodaLaskaPhotoReports');
 database.version(1).stores({ drafts: 'owner' });
 database.version(2).stores({ drafts: 'owner', photoOutbox: 'id,owner' });
-database.version(3).stores({ drafts: 'owner', photoOutbox: 'id,owner', routeDrafts: 'routeKey' });
+database
+  .version(3)
+  .stores({
+    drafts: 'owner',
+    photoOutbox: 'id,owner',
+    routeDrafts: 'routeKey',
+  });
 const drafts: Table<Draft, string> = database.table('drafts');
 const photoOutbox: Table<Draft, string> = database.table('photoOutbox');
-const routeDrafts: Table<Draft & { routeKey: string }, string> = database.table('routeDrafts');
+const routeDrafts: Table<Draft & { routeKey: string }, string> =
+  database.table('routeDrafts');
 
 // An upload is owned by the app, not the form: navigating away does not abort it.
 // IndexedDB retains the photos until the server confirms success.
@@ -154,15 +167,24 @@ async function processPhotoOutbox(): Promise<void> {
         if (error instanceof ApiError && error.status === 403) {
           // Route imports can replace row IDs while the outlet code stays stable.
           const store = item.store;
-          const { rows } = await apiGet<{ rows: Store[] }>(endpoint + '/stores', {
-            authenticated: true,
-            query: { search: store.store_code, agent: store.agent_name },
-          });
-          const matches = rows.filter(row =>
-            row.store_code === store.store_code && row.agent_name === store.agent_name
+          const { rows } = await apiGet<{ rows: Store[] }>(
+            endpoint + '/stores',
+            {
+              authenticated: true,
+              query: { search: store.store_code, agent: store.agent_name },
+            }
           );
-          if (matches.length === 1 && matches[0].id !== store.id &&
-              currentEmail() === owner && getActiveTenant() === 'laska') {
+          const matches = rows.filter(
+            row =>
+              row.store_code === store.store_code &&
+              row.agent_name === store.agent_name
+          );
+          if (
+            matches.length === 1 &&
+            matches[0].id !== store.id &&
+            currentEmail() === owner &&
+            getActiveTenant() === 'laska'
+          ) {
             await photoOutbox.update(item.id, { store: matches[0] });
           }
           // Keep the refused report and attempt the other reports this pass.
@@ -209,7 +231,11 @@ function FilePreview({ file }: { file: File }) {
   return <img ref={image} alt={file.name} />;
 }
 
-function ReportForm({ draft, onSaved, routeKey }: {
+function ReportForm({
+  draft,
+  onSaved,
+  routeKey,
+}: {
   draft: Draft;
   onSaved: () => void;
   routeKey?: string;
@@ -259,16 +285,19 @@ function ReportForm({ draft, onSaved, routeKey }: {
   valueRef.current = value;
 
   // Serialize IndexedDB writes so an older draft cannot overwrite a newer one.
-  const persistDraft = useCallback((snapshot: Draft): Promise<void> => {
-    const write = pendingSave.current
-      .catch(() => undefined)
-      .then(async () => {
-        if (routeKey) await routeDrafts.put({ ...snapshot, routeKey });
-        else await drafts.put(snapshot);
-      });
-    pendingSave.current = write;
-    return write;
-  }, [routeKey]);
+  const persistDraft = useCallback(
+    (snapshot: Draft): Promise<void> => {
+      const write = pendingSave.current
+        .catch(() => undefined)
+        .then(async () => {
+          if (routeKey) await routeDrafts.put({ ...snapshot, routeKey });
+          else await drafts.put(snapshot);
+        });
+      pendingSave.current = write;
+      return write;
+    },
+    [routeKey]
+  );
 
   useEffect(() => {
     setDraftStatus('saving');
@@ -459,12 +488,17 @@ function ReportForm({ draft, onSaved, routeKey }: {
         category: 'merchandising',
       };
       await flushDraft();
-      await database.transaction('rw', [drafts, routeDrafts, photoOutbox], async () => {
-        await photoOutbox.put(valueRef.current);
-        if (routeKey) await routeDrafts.delete(routeKey);
-        else await drafts.delete(valueRef.current.owner);
-      });
+      await database.transaction(
+        'rw',
+        [drafts, routeDrafts, photoOutbox],
+        async () => {
+          await photoOutbox.put(valueRef.current);
+          if (routeKey) await routeDrafts.delete(routeKey);
+          else await drafts.delete(valueRef.current.owner);
+        }
+      );
       submitted.current = true;
+      window.dispatchEvent(new Event(queueEvent));
       onSaved();
       void processPhotoOutbox();
     } catch {
@@ -549,12 +583,16 @@ function ReportForm({ draft, onSaved, routeKey }: {
             <strong>
               {value.store.store_name} · {value.store.agent_name}
             </strong>
-            {!routeKey && <button
-              type="button"
-              onClick={() => setValue(current => ({ ...current, store: null }))}
-            >
-              Змінити точку
-            </button>}
+            {!routeKey && (
+              <button
+                type="button"
+                onClick={() =>
+                  setValue(current => ({ ...current, store: null }))
+                }
+              >
+                Змінити точку
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -731,16 +769,24 @@ function ReportForm({ draft, onSaved, routeKey }: {
   );
 }
 
-function DraftForm({ email, onSaved, initialStore }: {
+function DraftForm({
+  email,
+  onSaved,
+  initialStore,
+}: {
   email: string;
   onSaved: () => void;
   initialStore?: Store;
 }) {
-  const routeKey = initialStore ? JSON.stringify([email, initialStore.id]) : undefined;
+  const routeKey = initialStore
+    ? JSON.stringify([email, initialStore.id])
+    : undefined;
   const draft = useQuery({
     queryKey: ['laska-photo-draft', email, routeKey],
     queryFn: async (): Promise<Draft> => {
-      const saved = await (routeKey ? routeDrafts.get(routeKey) : drafts.get(email)).catch(() => undefined);
+      const saved = await (
+        routeKey ? routeDrafts.get(routeKey) : drafts.get(email)
+      ).catch(() => undefined);
       if (saved) return { ...saved, store: initialStore ?? saved.store };
       return {
         owner: email,
@@ -770,10 +816,12 @@ export default function LaskaPhotoReports({
   email,
   mode = 'gallery',
   initialStore,
+  onQueued,
 }: {
   email: string;
   mode?: 'gallery' | 'create';
   initialStore?: Store;
+  onQueued?: () => void;
 }) {
   const role = getUserRole(email);
   const canDelete = role === 'admin' || role === 'manager';
@@ -997,11 +1045,12 @@ export default function LaskaPhotoReports({
         {mode === 'create' && (
           <button
             className={styles.sendReport}
-            type="submit"
-            form="laska-photo-create-form"
+            type={saved ? 'button' : 'submit'}
+            form={saved ? undefined : 'laska-photo-create-form'}
+            onClick={saved ? () => setSaved(false) : undefined}
           >
             <span className={styles.sendLabel}>
-              {queuedCount > 0 ? 'Надсилання фотозвіту' : 'Надіслати фотозвіт'}
+              {saved ? 'Новий фотозвіт' : queuedCount > 0 ? 'Надсилання фотозвіту' : 'Надіслати фотозвіт'}
             </span>
             {queuedCount > 0 && (
               <span className={styles.sendDetail}>
@@ -1020,7 +1069,7 @@ export default function LaskaPhotoReports({
         )}
       </div>
       {saved && <p role="status">Фотозвіт поставлено в чергу.</p>}
-      {mode === 'create' && (
+      {mode === 'create' && !saved && (
         <DraftForm
           email={email}
           initialStore={initialStore}
@@ -1028,6 +1077,7 @@ export default function LaskaPhotoReports({
             setSaved(true);
             setPage(1);
             void client.invalidateQueries({ queryKey });
+            onQueued?.();
           }}
         />
       )}
@@ -1099,7 +1149,7 @@ export default function LaskaPhotoReports({
               <input
                 type="search"
                 maxLength={200}
-                placeholder="Назва або код"
+                placeholder="Назва торгової точки"
                 value={filters.search}
                 onChange={event =>
                   setFilters({ ...filters, search: event.target.value })

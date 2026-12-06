@@ -125,6 +125,7 @@ export default function CalendarPage({ email }: { email: string }) {
     return searchWords.every(word => text.includes(word));
   });
   const close = () => setActive(null);
+  const [photoQueued, setPhotoQueued] = useState(false);
 
   return (
     <section className={styles.page}
@@ -195,7 +196,10 @@ export default function CalendarPage({ email }: { email: string }) {
                 >
                   {store.has_equipment === false ? 'Без обладнання' : 'Обладнання'}
                 </button>
-                <button type="button" onClick={() => setActive({ action: 'photo', store })}>Фотозвіт</button>
+                <button type="button" onClick={() => {
+                  setPhotoQueued(false);
+                  setActive({ action: 'photo', store });
+                }}>Фотозвіт</button>
               </div>
               <div className={styles.orders}>
                 <div className={styles.average} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTooltip(null); }}>
@@ -224,8 +228,12 @@ export default function CalendarPage({ email }: { email: string }) {
       {active?.action === 'equipment' && <Modal wide title={`Обладнання · ${active.store.store_name}`} onClose={close}>
         <EquipmentPage email={email} storeCode={active.store.store_code} />
       </Modal>}
+      {photoQueued && <p role="status">Фотозвіт поставлено в чергу.</p>}
       {active?.action === 'photo' && <Modal wide title="Фотозвіт" onClose={close}>
-        <LaskaPhotoReports email={email} mode="create" initialStore={active.store} />
+        <LaskaPhotoReports email={email} mode="create" initialStore={active.store} onQueued={() => {
+          setPhotoQueued(true);
+          close();
+        }} />
       </Modal>}
     </section>
   );
