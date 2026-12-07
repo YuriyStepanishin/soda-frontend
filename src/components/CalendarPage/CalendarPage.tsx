@@ -170,9 +170,13 @@ export default function CalendarPage({ email }: { email: string }) {
       </div>
       {!!stores.length && <div className={styles.plan} aria-label="План маршруту на день">
         <div>План продажів <strong>{money(plan.sales)}</strong></div>
-        <div>План збору боргів 14+ <strong>{debtDate ? money(plan.due14) : '—'}</strong>
-          {debtDate && <> (загальний борг {money(plan.debt)})</>}
-          {debtDate && <small>З них 21+ · {money(plan.due21)} · Станом на {debtDate.split('-').reverse().join('.')}</small>}
+        <div>Борги
+          <div className={styles.debtTotals}>
+            <span>14+ <strong>{debtDate ? money(plan.due14) : '—'}</strong></span>
+            <span>21+ <strong>{debtDate ? money(plan.due21) : '—'}</strong></span>
+            <span>Загальний <strong>{debtDate ? money(plan.debt) : '—'}</strong></span>
+          </div>
+          {debtDate && <small>Станом на {debtDate.split('-').reverse().join('.')}</small>}
         </div>
       </div>}
       {!weekend && <label className={styles.storeSearch}>
@@ -205,7 +209,7 @@ export default function CalendarPage({ email }: { email: string }) {
               <div className={styles.buttons}>
                 <button type="button" className={store.debt > 0 ? styles.hasDebt : undefined}
                   onClick={() => setActive({ action: 'debt', store })}>
-                  Борги{store.debt > 0 && <> · {money(store.debt)}</>}
+                  Борги
                 </button>
                 <button type="button" onClick={() => setActive({ action: 'history', store })}>Історія продажів</button>
                 <button

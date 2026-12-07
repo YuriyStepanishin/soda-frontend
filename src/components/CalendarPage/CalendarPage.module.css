@@ -75,4 +75,6 @@
 .indicators { display: inline-flex; align-items: center; gap: 8px; }
 .visitCheck { color: #197443; background: #e2f7e8; border-radius: 50%; padding: 2px 6px; font-weight: 800; }
 .buttons > .hasDebt, .buttons > .hasDebt:hover { color: var(--soda-warning); background: var(--soda-warning-bg); border-color: currentColor; font-weight: 700; }
-.markButton { margin-top: 8px; min-height: 36px; border: 1px solid var(--soda-border); border-radius: 6px; background: var(--soda-control); color: var(--soda-text); cursor: pointer; }
+.debtTotals { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.debtTotals span { white-space: nowrap; }
+.debtTotals span + span::before { content: '/'; margin-right: 10px; color: var(--soda-muted); }

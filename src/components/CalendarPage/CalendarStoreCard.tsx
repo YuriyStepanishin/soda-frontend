@@ -45,8 +45,5 @@ export default function CalendarStoreCard({ storageKey, heading, children }: {
       </span>
     </summary>
     {children}
-    <button type="button" className={styles.markButton} aria-pressed={marked} onClick={toggle}>
-      {marked ? 'Зняти позначку' : 'Відмітити ТТ'}
-    </button>
   </details>;
 }
