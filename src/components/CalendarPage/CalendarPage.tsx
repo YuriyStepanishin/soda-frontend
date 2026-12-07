@@ -79,6 +79,48 @@ function RouteDatePicker({ date, onSelect }: { date: string; onSelect: (date: st
 
 export default function CalendarPage({ email }: { email: string }) {
   const [date, setDate] = useState(() => kyivDate.format(new Date()));
+  const [markDay, setMarkDay] = useState(() => kyivDate.format(new Date()));
+  useEffect(() => {
+    let timeout: number;
+    function refresh() {
+      window.clearTimeout(timeout);
+      const now = Date.now();
+      const today = kyivDate.format(now);
+      try {
+        for (const key of Object.keys(localStorage)) {
+          if (key?.startsWith('["laska-calendar-mark",')) {
+            const [, email, date, agent, code] = JSON.parse(key);
+            if (date === today && localStorage.getItem(key) === '1') {
+              const id = JSON.stringify([email, date, agent, code]);
+              localStorage.setItem('laska-calendar-visit:' + today + ':' + id, '1');
+            }
+            localStorage.removeItem(key);
+          } else if (key?.startsWith('laska-calendar-visit:') && !key.startsWith('laska-calendar-visit:' + today + ':')) {
+            localStorage.removeItem(key);
+          }
+        }
+      } catch { /* An open calendar still resets its in-memory marks. */ }
+      window.dispatchEvent(new Event('calendar-marks-migrated'));
+      setMarkDay(today);
+      // Find the first instant of the next Kyiv date, including DST changes.
+      let start = now;
+      let end = now + 26 * 3600000;
+      while (end - start > 1) {
+        const middle = Math.floor((start + end) / 2);
+        if (kyivDate.format(middle) === today) start = middle;
+        else end = middle;
+      }
+      timeout = window.setTimeout(refresh, Math.max(1, end - Date.now()));
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
   const [department, setDepartment] = useState('');
   const [requestedAgent, setRequestedAgent] = useState('');
   const [includeSeasonal, setIncludeSeasonal] = useState(false);
@@ -200,7 +242,7 @@ export default function CalendarPage({ email }: { email: string }) {
           const open = tooltip === store.id;
           const help = 'calendar-average-' + store.id;
           const address = [...new Set([store.locality_name, store.address].filter(Boolean))].join(' · ');
-          const markKey = JSON.stringify(['laska-calendar-mark', email, date, store.agent_name, store.store_code]);
+          const markKey = 'laska-calendar-visit:' + markDay + ':' + JSON.stringify([email, date, store.agent_name, store.store_code]);
           return (
             <CalendarStoreCard key={markKey} storageKey={markKey} heading={<>
                 <span className={styles.stop}>{store.stop_order ?? index + 1}</span>

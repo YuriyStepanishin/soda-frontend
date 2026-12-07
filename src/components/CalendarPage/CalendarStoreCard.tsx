@@ -7,6 +7,18 @@ export default function CalendarStoreCard({ storageKey, heading, children }: {
   const [marked, setMarked] = useState(() => {
     try { return localStorage.getItem(storageKey) === '1'; } catch { return false; }
   });
+  useEffect(() => {
+    try { setMarked(localStorage.getItem(storageKey) === '1'); } catch { /* Storage is optional. */ }
+    const reload = () => {
+      try { setMarked(localStorage.getItem(storageKey) === '1'); } catch { /* Storage is optional. */ }
+    };
+    window.addEventListener('storage', reload);
+    window.addEventListener('calendar-marks-migrated', reload);
+    return () => {
+      window.removeEventListener('storage', reload);
+      window.removeEventListener('calendar-marks-migrated', reload);
+    };
+  }, [storageKey]);
   const timer = useRef<number | undefined>(undefined);
   const origin = useRef({ x: 0, y: 0 });
   const held = useRef(false);
