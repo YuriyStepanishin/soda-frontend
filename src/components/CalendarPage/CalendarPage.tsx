@@ -77,8 +77,42 @@ function RouteDatePicker({ date, onSelect }: { date: string; onSelect: (date: st
   );
 }
 
+type CalendarSettings = {
+  department: string; agent: string; seasonal: boolean; search: string; date: string; savedDay: string;
+};
+
+function readSettings(key: string): CalendarSettings {
+  const today = kyivDate.format(new Date());
+  const defaults = { department: '', agent: '', seasonal: false, search: '', date: today, savedDay: today };
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+    if (!saved || typeof saved !== 'object') return defaults;
+    return {
+      department: typeof saved.department === 'string' ? saved.department : '',
+      agent: typeof saved.agent === 'string' ? saved.agent : '',
+      seasonal: saved.seasonal === true,
+      search: saved.savedDay === today && typeof saved.search === 'string' ? saved.search : '',
+      date: saved.savedDay === today && typeof saved.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.date)
+        && Number.isFinite(Date.parse(saved.date)) ? saved.date : today,
+      savedDay: today,
+    };
+  } catch { return defaults; }
+}
+
 export default function CalendarPage({ email }: { email: string }) {
-  const [date, setDate] = useState(() => kyivDate.format(new Date()));
+  const key = JSON.stringify(['laska-calendar-settings', email.trim().toLowerCase(), getUserRole(email)]);
+  return <CalendarView key={key} email={email} settingsKey={key} />;
+}
+
+function CalendarView({ email, settingsKey }: { email: string; settingsKey: string }) {
+  const [settings, setSettings] = useState(() => readSettings(settingsKey));
+  const { date, department: savedDepartment, agent: requestedAgent, seasonal: includeSeasonal, search: storeSearch } = settings;
+  function updateSettings(change: Partial<CalendarSettings>) {
+    setSettings(previous => ({ ...previous, ...change, savedDay: kyivDate.format(new Date()) }));
+  }
+  useEffect(() => {
+    try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch { /* Keep settings in memory. */ }
+  }, [settingsKey, settings]);
   const [markDay, setMarkDay] = useState(() => kyivDate.format(new Date()));
   useEffect(() => {
     let timeout: number;
@@ -121,10 +155,6 @@ export default function CalendarPage({ email }: { email: string }) {
       window.removeEventListener('pageshow', refresh);
     };
   }, []);
-  const [department, setDepartment] = useState('');
-  const [requestedAgent, setRequestedAgent] = useState('');
-  const [includeSeasonal, setIncludeSeasonal] = useState(false);
-  const [storeSearch, setStoreSearch] = useState('');
   const [tooltip, setTooltip] = useState<string | null>(null);
   const [active, setActive] = useState<{ action: Action; store: Store } | null>(null);
   const role = getUserRole(email);
@@ -145,6 +175,7 @@ export default function CalendarPage({ email }: { email: string }) {
   });
   const agents = filters.data?.agents ?? [];
   const departments = [...new Set(agents.flatMap(item => item.departments))].sort((a, b) => a.localeCompare(b, 'uk'));
+  const department = canSelectDepartment && departments.includes(savedDepartment) ? savedDepartment : '';
   const availableAgents = department ? agents.filter(item => item.departments.includes(department)) : agents;
   const selectedAgent = availableAgents.some(item => item.id === requestedAgent)
     ? requestedAgent : availableAgents[0]?.id ?? '';
@@ -184,19 +215,18 @@ export default function CalendarPage({ email }: { email: string }) {
       onKeyDown={event => { if (event.key === 'Escape') setTooltip(null); }}
       onPointerDown={event => { if (event.target instanceof Element && !event.target.closest('.' + styles.average)) setTooltip(null); }}>
       <div className={styles.toolbar}>
-        <RouteDatePicker date={date} onSelect={setDate} />
+        <RouteDatePicker date={date} onSelect={value => updateSettings({ date: value })} />
         {canSelectAgent && <div className={styles.filters}>
           {canSelectDepartment && <label>Відділ
             <select value={department} disabled={!departments.length} onChange={event => {
-              setDepartment(event.target.value);
-              setRequestedAgent('');
+              updateSettings({ department: event.target.value, agent: '' });
             }}>
               <option value="">Усі відділи</option>
               {departments.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>}
           <label>Торговий агент
-            <select value={selectedAgent} disabled={!availableAgents.length} onChange={event => setRequestedAgent(event.target.value)}>
+            <select value={selectedAgent} disabled={!availableAgents.length} onChange={event => updateSettings({ agent: event.target.value })}>
               {!availableAgents.length && <option value="">{filters.isPending ? 'Завантажуємо…' : 'Немає доступних ТА'}</option>}
               {availableAgents.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
             </select>
@@ -204,8 +234,7 @@ export default function CalendarPage({ email }: { email: string }) {
         </div>}
         <label className={styles.seasonalToggle}>
           <input type="checkbox" role="switch" checked={includeSeasonal} onChange={event => {
-            if (selectedAgent) setRequestedAgent(selectedAgent);
-            setIncludeSeasonal(event.target.checked);
+            updateSettings({ seasonal: event.target.checked, agent: selectedAgent || requestedAgent });
           }} />
           Показати сезонних клієнтів
         </label>
@@ -223,7 +252,7 @@ export default function CalendarPage({ email }: { email: string }) {
       </div>}
       {!weekend && <label className={styles.storeSearch}>
         Пошук торгової точки
-        <input type="search" value={storeSearch} onChange={event => setStoreSearch(event.target.value)}
+        <input type="search" value={storeSearch} onChange={event => updateSettings({ search: event.target.value })}
           placeholder="Назва, код або адреса" />
       </label>}
       {canSelectAgent && filters.isError && <div role="alert" className={styles.empty}>
