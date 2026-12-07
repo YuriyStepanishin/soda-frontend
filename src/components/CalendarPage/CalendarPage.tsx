@@ -8,6 +8,7 @@ import ReceivablesPage from '../ReceivablesPage/ReceivablesPage';
 import EquipmentPage from '../EquipmentPage/EquipmentPage';
 import RouteHistoryPage from '../RouteHistoryPage/RouteHistoryPage';
 import LaskaPhotoReports, { type LaskaReportStore } from '../LaskaPhotoReports/LaskaPhotoReports';
+import CalendarStoreCard from './CalendarStoreCard';
 import styles from './CalendarPage.module.css';
 
 type Store = LaskaReportStore & {
@@ -17,6 +18,10 @@ type Store = LaskaReportStore & {
   history_agent: string;
   has_equipment: boolean;
   average: number;
+  debt: number;
+  due14: number;
+  due21: number;
+  debt_date: string | null;
   groups: { name: string; value: number }[];
 };
 type RouteAgent = { id: string; name: string; departments: string[] };
@@ -119,6 +124,11 @@ export default function CalendarPage({ email }: { email: string }) {
     staleTime: 60_000,
   });
   const stores = weekend ? [] : data.data?.stores ?? [];
+  const plan = stores.reduce((total, store) => ({
+    sales: total.sales + store.average, debt: total.debt + store.debt,
+    due14: total.due14 + store.due14, due21: total.due21 + store.due21,
+  }), { sales: 0, debt: 0, due14: 0, due21: 0 });
+  const debtDate = stores[0]?.debt_date;
   const searchWords = storeSearch.trim().toLocaleLowerCase('uk-UA').split(/\s+/).filter(Boolean);
   const visibleStores = stores.map((store, index) => ({ store, index })).filter(({ store }) => {
     const text = [store.store_name, store.store_code, store.locality_name, store.address].join(' ').toLocaleLowerCase('uk-UA');
@@ -158,6 +168,13 @@ export default function CalendarPage({ email }: { email: string }) {
           Показати сезонних клієнтів
         </label>
       </div>
+      {!!stores.length && <div className={styles.plan} aria-label="План маршруту на день">
+        <div>План продажів <strong>{money(plan.sales)}</strong></div>
+        <div>План збору боргів 14+ <strong>{debtDate ? money(plan.due14) : '—'}</strong>
+          {debtDate && <> (загальний борг {money(plan.debt)})</>}
+          {debtDate && <small>З них 21+ · {money(plan.due21)} · Станом на {debtDate.split('-').reverse().join('.')}</small>}
+        </div>
+      </div>}
       {!weekend && <label className={styles.storeSearch}>
         Пошук торгової точки
         <input type="search" value={storeSearch} onChange={event => setStoreSearch(event.target.value)}
@@ -179,15 +196,17 @@ export default function CalendarPage({ email }: { email: string }) {
           const open = tooltip === store.id;
           const help = 'calendar-average-' + store.id;
           const address = [...new Set([store.locality_name, store.address].filter(Boolean))].join(' · ');
+          const markKey = JSON.stringify(['laska-calendar-mark', email, date, store.agent_name, store.store_code]);
           return (
-            <details className={styles.store} key={JSON.stringify([date, selectedAgent, store.id])}>
-              <summary className={styles.identity}>
+            <CalendarStoreCard key={markKey} storageKey={markKey} heading={<>
                 <span className={styles.stop}>{store.stop_order ?? index + 1}</span>
                 <span><strong>{store.store_name}</strong>{address && <small>{address}</small>}</span>
-                <span className={styles.chevron} aria-hidden="true">⌄</span>
-              </summary>
+              </>}>
               <div className={styles.buttons}>
-                <button type="button" onClick={() => setActive({ action: 'debt', store })}>Борги</button>
+                <button type="button" className={store.debt > 0 ? styles.hasDebt : undefined}
+                  onClick={() => setActive({ action: 'debt', store })}>
+                  Борги{store.debt > 0 && <> · {money(store.debt)}</>}
+                </button>
                 <button type="button" onClick={() => setActive({ action: 'history', store })}>Історія продажів</button>
                 <button
                   type="button"
@@ -212,7 +231,7 @@ export default function CalendarPage({ email }: { email: string }) {
                   {store.groups.map(group => <div key={group.name}><dt>{group.name}</dt><dd>{money(group.value)}</dd></div>)}
                 </dl>
               </div>
-            </details>
+            </CalendarStoreCard>
           );
         })}
       </div>}
@@ -238,3 +257,4 @@ export default function CalendarPage({ email }: { email: string }) {
     </section>
   );
 }
+
