@@ -114,6 +114,17 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
     try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch { /* Keep settings in memory. */ }
   }, [settingsKey, settings]);
   const [markDay, setMarkDay] = useState(() => kyivDate.format(new Date()));
+  const [markedKeys, setMarkedKeys] = useState<Set<string>>(() => new Set());
+  function toggleMark(key: string) {
+    const next = new Set(markedKeys);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setMarkedKeys(next);
+    try {
+      if (next.has(key)) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+    } catch { /* Keep the mark in memory. */ }
+  }
   useEffect(() => {
     let timeout: number;
     function refresh() {
@@ -134,7 +145,10 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
           }
         }
       } catch { /* An open calendar still resets its in-memory marks. */ }
-      window.dispatchEvent(new Event('calendar-marks-migrated'));
+      try {
+        const prefix = 'laska-calendar-visit:' + today + ':';
+        setMarkedKeys(new Set(Object.keys(localStorage).filter(key => key.startsWith(prefix) && localStorage.getItem(key) === '1')));
+      } catch { /* Storage is optional. */ }
       setMarkDay(today);
       // Find the first instant of the next Kyiv date, including DST changes.
       let start = now;
@@ -147,10 +161,15 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
       timeout = window.setTimeout(refresh, Math.max(1, end - Date.now()));
     }
     refresh();
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key.startsWith('laska-calendar-visit:')) refresh();
+    }
+    window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('pageshow', refresh);
     return () => {
       window.clearTimeout(timeout);
+      window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('pageshow', refresh);
     };
@@ -197,10 +216,20 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
     staleTime: 60_000,
   });
   const stores = weekend ? [] : data.data?.stores ?? [];
+  function storeMarkKey(store: Store) {
+    return 'laska-calendar-visit:' + markDay + ':' + JSON.stringify([email, date, store.agent_name, store.store_code]);
+  }
   const plan = stores.reduce((total, store) => ({
     sales: total.sales + store.average, debt: total.debt + store.debt,
     due14: total.due14 + store.due14, due21: total.due21 + store.due21,
   }), { sales: 0, debt: 0, due14: 0, due21: 0 });
+  const markedPlan = stores.reduce((total, store) => {
+    if (markedKeys.has(storeMarkKey(store))) {
+      total.sales += store.average;
+      total.debt += store.debt;
+    }
+    return total;
+  }, { sales: 0, debt: 0 });
   const debtDate = stores[0]?.debt_date;
   const searchWords = storeSearch.trim().toLocaleLowerCase('uk-UA').split(/\s+/).filter(Boolean);
   const visibleStores = stores.map((store, index) => ({ store, index })).filter(({ store }) => {
@@ -240,12 +269,12 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
         </label>
       </div>
       {!!stores.length && <div className={styles.plan} aria-label="План маршруту на день">
-        <div>План продажів <strong>{money(plan.sales)}</strong></div>
+        <div>План продажів <strong>{money(plan.sales)}</strong> <span title="План позначених ТТ">(✓ {money(markedPlan.sales)})</span></div>
         <div>Борги
           <div className={styles.debtTotals}>
             <span>14+ <strong>{debtDate ? money(plan.due14) : '—'}</strong></span>
             <span>21+ <strong>{debtDate ? money(plan.due21) : '—'}</strong></span>
-            <span>Загальний <strong>{debtDate ? money(plan.debt) : '—'}</strong></span>
+            <span>Загальний <strong>{debtDate ? money(plan.debt) : '—'}</strong> {debtDate && <span title="Борг позначених ТТ">(✓ {money(markedPlan.debt)})</span>}</span>
           </div>
           {debtDate && <small>Станом на {debtDate.split('-').reverse().join('.')}</small>}
         </div>
@@ -271,9 +300,9 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
           const open = tooltip === store.id;
           const help = 'calendar-average-' + store.id;
           const address = [...new Set([store.locality_name, store.address].filter(Boolean))].join(' · ');
-          const markKey = 'laska-calendar-visit:' + markDay + ':' + JSON.stringify([email, date, store.agent_name, store.store_code]);
+          const markKey = storeMarkKey(store);
           return (
-            <CalendarStoreCard key={markKey} storageKey={markKey} heading={<>
+            <CalendarStoreCard key={markKey} marked={markedKeys.has(markKey)} onToggle={() => toggleMark(markKey)} heading={<>
                 <span className={styles.stop}>{store.stop_order ?? index + 1}</span>
                 <span><strong>{store.store_name}</strong>{address && <small>{address}</small>}</span>
               </>}>
