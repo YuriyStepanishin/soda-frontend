@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ExcelJS from 'exceljs';
 import type { SalesReportResponse, SalesReportRow } from '../../api/fetchSales';
+import { comparisonBucket } from '../../utils/salesPeriods';
 import { buildReportTree } from '../../utils/reportHierarchy';
 import type { PreparedReportFile } from '../../utils/reportDelivery';
 import SalesExcelActions from '../SalesExcelActions';
@@ -16,6 +17,7 @@ type Props = {
   firstLabel: string;
   secondLabel: string;
   agentLabel: string;
+  alignDates?: { first: string; second: string };
 };
 
 const labels: Record<Metric, string> = {
@@ -24,7 +26,7 @@ const labels: Record<Metric, string> = {
 };
 const metricKeys: Metric[] = ['stores', 'quantity', 'weight', 'sku', 'amount', 'vmd'];
 
-export default function SalesComparison({ first, second, fields, metrics, format, firstLabel, secondLabel, agentLabel }: Props) {
+export default function SalesComparison({ first, second, fields, metrics, format, firstLabel, secondLabel, agentLabel, alignDates }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [exportError, setExportError] = useState('');
   const [prepared, setPrepared] = useState<{ source: () => Promise<PreparedReportFile>; file: PreparedReportFile } | null>(null);
@@ -37,11 +39,25 @@ export default function SalesComparison({ first, second, fields, metrics, format
     : row.id, [fields]);
 
   const { tree, firstByKey, secondByKey } = useMemo(() => {
-    const a = new Map(first.rows.map(row => [keyOf(row), row]));
-    const b = new Map(second.rows.map(row => [keyOf(row), row]));
-    const combined = [...first.rows, ...second.rows.filter(row => !a.has(keyOf(row)))];
+    const timeField = fields.find(field => field === 'date' || field === 'week' || field === 'month');
+    const normalize = (rows: SalesReportRow[], start: string | undefined) => {
+      if (!timeField || !start) return rows;
+      return rows.map(row => {
+        const value = row.dimensions?.[timeField];
+        if (!value) return row;
+        return {
+          ...row,
+          dimensions: { ...row.dimensions, [timeField]: comparisonBucket(timeField, value, start) },
+        };
+      });
+    };
+    const left = normalize(first.rows, alignDates?.first);
+    const right = normalize(second.rows, alignDates?.second);
+    const a = new Map(left.map(row => [keyOf(row), row]));
+    const b = new Map(right.map(row => [keyOf(row), row]));
+    const combined = [...left, ...right.filter(row => !a.has(keyOf(row)))];
     return { tree: buildReportTree(combined, fields), firstByKey: a, secondByKey: b };
-  }, [first, second, fields, keyOf]);
+  }, [first, second, fields, keyOf, alignDates?.first, alignDates?.second]);
 
   const visible = useMemo(() => {
     const result: Array<{ row: (typeof tree)[number]; depth: number }> = [];

@@ -517,3 +517,16 @@
 .moveButtons button:disabled { opacity: .3; cursor: default; }
 
 .parametersSection .optionGrid { grid-template-columns: minmax(0, 1fr); }
+
+.quickPeriods {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-block-end: 14px;
+}
+
+.periodButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

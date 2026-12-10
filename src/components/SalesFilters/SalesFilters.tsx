@@ -1,10 +1,18 @@
 import SortableSalesParameters from './SortableSalesParameters';
-import type { Dispatch, SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import type { SalesFiltersState } from '../../hooks/useSalesFilters';
 
 import styles from './SalesFilters.module.css';
 import MultiSelectDropdown from '../MultiSelectDropdown/MultiSelectDropdown';
 import { openDatePicker } from '../../utils/openDatePicker';
+
+import type { SalesPeriodGrouping, SalesPeriodPreset } from '../../utils/salesPeriods';
+
+const presets: { value: SalesPeriodPreset; label: string }[] = [
+  { value: 'month', label: 'Цей місяць' },
+  { value: 'lastMonth', label: 'Минулий місяць' },
+  { value: 'year', label: 'З початку року' },
+];
 
 type OptionsState = {
   showGroups: boolean;
@@ -57,6 +65,11 @@ type Props = {
 
   isMobile?: boolean;
   dateError?: string;
+  periodGrouping?: SalesPeriodGrouping;
+  onPeriodPreset?: (preset: SalesPeriodPreset) => void;
+  onGroupingChange?: (grouping: SalesPeriodGrouping) => void;
+  compareLastYear?: boolean;
+  onCompareLastYear?: () => void;
   comparePeriods?: boolean;
   onComparePeriodsChange?: (checked: boolean) => void;
   compareDateFrom?: string;
@@ -95,6 +108,11 @@ export default function SalesFilters({
   onApplyFilters,
 
   dateError,
+  periodGrouping,
+  onPeriodPreset,
+  onGroupingChange,
+  compareLastYear,
+  onCompareLastYear,
   comparePeriods = false,
   onComparePeriodsChange,
   compareDateFrom = '',
@@ -113,6 +131,7 @@ export default function SalesFilters({
   ],
   onHierarchyOrderChange,
 }: Props) {
+  const [quickPeriodsOpen, setQuickPeriodsOpen] = useState(false);
   const parameterOptions: Array<{
     field: string;
     label: string;
@@ -122,7 +141,7 @@ export default function SalesFilters({
     { field: 'subgroup', label: 'Підгрупа', key: 'showSubgroups' },
     { field: 'brand', label: 'ТМ', key: 'showBrands' },
     { field: 'product', label: 'Товар', key: 'showProducts' },
-    { field: 'date', label: 'Дата', key: 'showDates' },
+    { field: 'date', label: periodGrouping === 'month' ? 'Місяць' : periodGrouping === 'week' ? 'Тиждень' : 'Дата', key: 'showDates' },
     {
       field: 'store',
       label: 'Найменування торгової точки',
@@ -179,6 +198,38 @@ export default function SalesFilters({
               <p>Оберіть діапазон дат</p>
             </div>
           </div>
+
+          {onPeriodPreset && <div className={styles.quickPeriods}>
+            <button type="button" className={styles.clearButton} aria-expanded={quickPeriodsOpen}
+              onClick={() => setQuickPeriodsOpen(open => !open)}>
+              Швидкі періоди
+            </button>
+            {quickPeriodsOpen && <>
+              <div className={styles.periodButtons}>
+                {presets.map(({ value, label }) => (
+                  <button type="button" key={value} className={styles.clearButton}
+                    onClick={() => onPeriodPreset(value)}>{label}</button>
+                ))}
+              </div>
+              <label className={styles.fieldBlock}>
+                <span>Групування за часом</span>
+                <select value={options.showDates ? periodGrouping : ''} onChange={event => {
+                  const value = event.target.value;
+                  if (value === 'date' || value === 'week' || value === 'month') onGroupingChange?.(value);
+                  else onChangeOptions(previous => ({ ...previous, showDates: false }));
+                }}>
+                  <option value="">Без групування за часом</option>
+                  <option value="date">По днях</option>
+                  <option value="week">По тижнях</option>
+                  <option value="month">Помісячно</option>
+                </select>
+              </label>
+              <button type="button" className={styles.clearButton} aria-pressed={compareLastYear}
+                disabled={!filters.dateFrom || !filters.dateTo || Boolean(dateError)} onClick={onCompareLastYear}>
+                З аналогічним періодом торік
+              </button>
+            </>}
+          </div>}
 
           <div className={styles.periodGrid}>
             <div className={styles.fieldBlock}>
