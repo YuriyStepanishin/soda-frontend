@@ -27,6 +27,7 @@ import { readSalesSettings, saveSalesSettings, salesOfflineScope } from '../../a
 import SalesFilters from '../SalesFilters/SalesFilters';
 import SalesDetailed from '../SalesDetailed/SalesDetailed';
 import SalesComparison from '../SalesComparison/SalesComparison';
+import { previousYearDate, salesPeriod, type SalesPeriodGrouping, type SalesPeriodPreset } from '../../utils/salesPeriods';
 import { useSalesFilters } from '../../hooks/useSalesFilters';
 
 type SalesPageProps = {
@@ -77,8 +78,28 @@ export default function SalesPage({
     vmd: false,
   });
   const [isReportReady, setIsReportReady] = useState(false);
+  const [periodGrouping, setPeriodGrouping] = useState<SalesPeriodGrouping>(() => {
+    const saved = readSalesSettings<{ periodGrouping?: SalesPeriodGrouping }>('sales')?.periodGrouping;
+    return saved === 'week' || saved === 'month' ? saved : 'date';
+  });
+  const [compareLastYear, setCompareLastYear] = useState(false);
   const [comparePeriods, setComparePeriods] = useState(false);
-  const [compareDates, setCompareDates] = useState({ dateFrom: '', dateTo: '' });
+  const [manualCompareDates, setCompareDates] = useState({ dateFrom: '', dateTo: '' });
+  const compareDates = compareLastYear ? {
+    dateFrom: filters.dateFrom ? previousYearDate(filters.dateFrom) : '',
+    dateTo: filters.dateTo ? previousYearDate(filters.dateTo) : '',
+  } : manualCompareDates;
+
+  const chooseGrouping = (grouping: SalesPeriodGrouping) => {
+    setPeriodGrouping(grouping);
+    setOptions(previous => ({ ...previous, showDates: true }));
+  };
+
+  const choosePeriod = (preset: SalesPeriodPreset) => {
+    updateFilters(salesPeriod(preset));
+    chooseGrouping(preset === 'year' ? 'month' : 'date');
+    setHierarchyOrder(previous => ['date', ...previous.filter(field => field !== 'date')]);
+  };
   const [exportError, setExportError] = useState('');
   const [prepared, setPrepared] = useState<{ input: ResultsExportParams; file: PreparedReportFile } | null>(null);
   const exportController = useRef<AbortController | null>(null);
@@ -193,9 +214,10 @@ export default function SalesPage({
     if (options.showByDepartment) fields.push('department');
     if (options.showByAgent) fields.push('agent');
 
-    return hierarchyOrder.filter(field => fields.includes(field));
+    return hierarchyOrder.filter(field => fields.includes(field)).map(field => field === 'date' ? periodGrouping : field);
   }, [
     hierarchyOrder,
+    periodGrouping,
     isLaska,
     options.showByAgent,
     options.showByDepartment,
@@ -248,8 +270,8 @@ export default function SalesPage({
   });
 
   useEffect(() => {
-    if (isReportReady && reportData && !reportFetching && !reportError) saveSalesSettings('sales', { filters, options });
-  }, [isReportReady, reportData, reportFetching, reportError, filters, options]);
+    if (isReportReady && reportData && !reportFetching && !reportError) saveSalesSettings('sales', { filters, options, periodGrouping });
+  }, [isReportReady, reportData, reportFetching, reportError, filters, options, periodGrouping]);
 
   const [debouncedFilterQuery, setDebouncedFilterQuery] = useState(liveFilterQuery);
   useEffect(() => {
@@ -338,7 +360,7 @@ export default function SalesPage({
       parts.push(`Товарів: ${filters.products.length}`);
     if (comparePeriods) parts.push(`Порівняння: ${compareDates.dateFrom} — ${compareDates.dateTo}`);
     parts.push(
-      `Ієрархія: ${reportFields.map(field => HIERARCHY_LABELS[field]).join(' → ')}`
+      `Ієрархія: ${reportFields.map(field => (HIERARCHY_LABELS[field] ?? (field === 'week' ? 'Тиждень' : 'Місяць'))).join(' → ')}`
     );
 
     return parts;
@@ -419,11 +441,25 @@ export default function SalesPage({
             onChangeMetrics={setMetrics}
             onApplyFilters={handleGenerateReport}
             onOpenSalesByDays={onOpenSalesByDays}
+            periodGrouping={periodGrouping}
+            onGroupingChange={chooseGrouping}
+            onPeriodPreset={choosePeriod}
+            compareLastYear={compareLastYear}
+            onCompareLastYear={() => {
+              setCompareLastYear(true);
+              setComparePeriods(true);
+            }}
             comparePeriods={comparePeriods}
-            onComparePeriodsChange={setComparePeriods}
+            onComparePeriodsChange={checked => {
+              setComparePeriods(checked);
+              if (!checked) setCompareLastYear(false);
+            }}
             compareDateFrom={compareDates.dateFrom}
             compareDateTo={compareDates.dateTo}
-            onCompareDatesChange={values => setCompareDates(previous => ({ ...previous, ...values }))}
+            onCompareDatesChange={values => {
+              setCompareLastYear(false);
+              setCompareDates({ ...compareDates, ...values });
+            }}
             compareDateError={compareDateError || (comparePeriods && (!filters.dateFrom || !filters.dateTo) ? 'Для порівняння вкажіть також обидві дати першого періоду.' : '')}
             dateError={
               hasInvalidDateRange
@@ -457,6 +493,7 @@ export default function SalesPage({
             <SalesComparison first={compareData.first} second={compareData.second} fields={reportFields} metrics={metrics} format={format}
               firstLabel={`${backendFilters.dateFrom || 'початок'} — ${backendFilters.dateTo || 'сьогодні'}`}
               secondLabel={`${compareDates.dateFrom} — ${compareDates.dateTo}`}
+              alignDates={compareLastYear ? { first: backendFilters.dateFrom, second: compareDates.dateFrom } : undefined}
               agentLabel={filters.agent.length ? filters.agent.join(', ') : ownRepresentative || 'Усі торгові агенти'} />
           ) : isReportReady && reportData && !reportError && !comparePeriods ? (
             <SalesDetailed
