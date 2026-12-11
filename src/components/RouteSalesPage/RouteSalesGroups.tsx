@@ -68,6 +68,7 @@ export default function RouteSalesGroups({ point, scope }: {
     retry: false,
     staleTime: 5 * 60_000,
     gcTime: 60 * 60_000,
+    networkMode: 'offlineFirst',
   });
   const groups = detail.data ?? [];
 
