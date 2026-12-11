@@ -22,12 +22,14 @@ const filterFields: Record<Kind, { key: string; label: string; text?: boolean }[
 };
 const fields: Record<Kind, { key: string; label: string }[]> = {
   products: [
-    { key: 'product_name', label: 'Товар' }, { key: 'manufacturer', label: 'Виробник' },
+    { key: 'product_name', label: 'Товар' }, { key: 'product_code', label: 'Код товару' },
+    { key: 'manufacturer', label: 'Виробник' },
     { key: 'tm', label: 'ТМ' }, { key: 'group_name', label: 'Група' },
     { key: 'subgroup', label: 'Підгрупа' }, { key: 'packaging', label: 'Фасовка' },
   ],
   routes: [
     { key: 'agent_name', label: 'Торговий представник' }, { key: 'route_day', label: 'Дні відвідування' },
+    { key: 'store_code', label: 'Код ТТ' }, { key: 'stop_order', label: 'Порядок відвідування' },
     { key: 'store_name', label: 'Торгова точка' },
   ],
 };
@@ -204,7 +206,7 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
     finally { setDeleting(false); }
   };
   return <>
-    <div className={styles.tools}><input aria-label="Пошук" placeholder="Пошук за назвою..." value={query} onChange={e => { setQuery(e.target.value); setPage(1); }}/>{canEdit && <button onClick={newEntry}>+ Додати</button>}</div>
+    <div className={styles.tools}><input aria-label="Пошук" placeholder="Пошук за назвою або кодом" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }}/>{canEdit && <button onClick={newEntry}>+ Додати</button>}</div>
     {kind === 'routes' && <label className={styles.seasonalToggle}>
       <input type="checkbox" role="switch" checked={includeSeasonal} onChange={event => {
         setIncludeSeasonal(event.currentTarget.checked);
@@ -229,7 +231,7 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
     {error && <p role="alert" className={styles.error}>{error}</p>}
     <p>{loading ? 'Завантаження…' : `Знайдено: ${total}`}</p>
     <div className={styles.list}>{rows.map(row => <article key={row.id} className={styles.item}>
-      <div><strong>{String(row[kind === 'products' ? 'product_name' : 'store_name'] ?? '')}</strong><small>{kind === 'products' ? [{ label: 'Виробник', value: row.manufacturer }, { label: 'ТМ', value: row.tm }, { label: 'Група', value: row.group_name }, { label: 'Підгрупа', value: row.subgroup }, { label: 'Фасовка', value: row.packaging }].map(({ value }) => value == null || String(value).trim() === '' ? '' : String(value)).filter(Boolean).join(' · ') : [row.agent_name, row.route_day, '№ ' + row.stop_order, row.store_code, row.is_seasonal && 'Сезонний клієнт'].filter(Boolean).join(' · ')}</small></div>
+      <div><strong>{String(row[kind === 'products' ? 'product_name' : 'store_name'] ?? '')}</strong><small>{kind === 'products' ? [{ label: 'Код товару', value: row.product_code }, { label: 'Виробник', value: row.manufacturer }, { label: 'ТМ', value: row.tm }, { label: 'Група', value: row.group_name }, { label: 'Підгрупа', value: row.subgroup }, { label: 'Фасовка', value: row.packaging }].map(({ value }) => value == null || String(value).trim() === '' ? '' : String(value)).filter(Boolean).join(' · ') : [row.agent_name, row.route_day, '№ ' + row.stop_order, row.store_code, row.is_seasonal && 'Сезонний клієнт'].filter(Boolean).join(' · ')}</small></div>
       {canEdit && <div className={styles.actions}><button onClick={() => openEditor({ ...row })}>Редагувати</button><button className={styles.danger} onClick={() => setPendingDelete(row)}>Видалити</button></div>}
     </article>)}</div>
     {loadedPage > 0 && loadedPage * pageSize < total && <div className={styles.pager}>
@@ -248,7 +250,7 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
         <button type="button" onClick={() => setOptionsRetry(value => value + 1)}>Повторити</button>
       </p>}
       {fields[kind].map(f => {
-        if (kind === 'products' && f.key !== 'product_name') {
+        if (kind === 'products' && f.key !== 'product_name' && f.key !== 'product_code') {
           const current = String(editing[f.key] ?? '');
           const choices = options[f.key] ?? [];
           const draft = customValues[f.key];

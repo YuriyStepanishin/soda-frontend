@@ -394,7 +394,7 @@ export default function AppShell({
               const entries = items.filter(
                 item => item.group === section.label
               );
-              const hasChildren = !section.direct && entries.length > 0;
+              const hasChildren = !section.direct && section.label !== 'Довідники' && entries.length > 0;
               const expanded =
                 hasChildren &&
                 !sidebarCollapsed &&
@@ -480,13 +480,18 @@ export default function AppShell({
             </div>
           )}
           {sectionLanding ? (
-            <section className={styles.sectionLanding}>
+            <section
+              className={styles.sectionLanding}
+              data-dictionaries={sectionLanding === 'Довідники'}
+            >
               <h1>{sectionLanding}</h1>
               {landingItems.length ? (
                 <>
-                  <p className={styles.desktopSectionHint}>
-                    Оберіть підрозділ у бічному меню.
-                  </p>
+                  {sectionLanding !== 'Довідники' && (
+                    <p className={styles.desktopSectionHint}>
+                      Оберіть підрозділ у бічному меню.
+                    </p>
+                  )}
                   <div className={styles.sectionEntries}>
                     {landingItems.map(item => (
                       <button

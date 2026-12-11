@@ -57,6 +57,10 @@
 .sectionEntries .sectionIcon{flex:none;display:grid;place-items:center;width:48px;height:48px;border:1px solid var(--soda-border);border-radius:14px;color:var(--soda-accent-text);background:var(--soda-control)}
 .sectionEntries .sectionIcon svg{width:27px;height:27px}
 .sectionEntries .sectionArrow{margin-left:auto;font-size:28px;color:var(--soda-muted)}
+.sectionLanding[data-dictionaries='true'] .sectionEntries {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 @media(max-width:767px){.sectionEntries button{min-height:72px;padding:12px}.sectionEntries .sectionIcon{width:44px;height:44px}}
 
 .workspace {

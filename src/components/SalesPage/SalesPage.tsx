@@ -423,6 +423,7 @@ export default function SalesPage({
             groups={groups}
             subgroups={subgroups}
             products={products}
+            identityOptions={filtersData?.identityOptions}
             isLaska={isLaska}
             showDepartment={!isSupervisor && !isAgent}
             showAgent={!isAgent}

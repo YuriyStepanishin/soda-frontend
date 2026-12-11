@@ -130,6 +130,9 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
   const [groupingFields, setGroupingFields] = useState<GroupingField[]>(
     savedHistory?.groupingFields ?? DEFAULT_GROUPING_FIELDS
   );
+  const [hideEmptyCategories, setHideEmptyCategories] = useState(
+    () => readSalesSettings<boolean>('history-hide-empty-categories') === true
+  );
 
   const periodMode =
     periodModeState.database === database ? periodModeState.value : 'weeks';
@@ -319,6 +322,9 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
     openedDetail
       ? { ...openedDetail, store: initialStore?.name ?? openedStore?.store ?? openedDetail.store }
       : openedStore ?? (initialStore ? { code: initialStore.code, store: initialStore.name, brands: [] } : undefined);
+  const visibleCategories = (modalStore?.brands ?? []).filter(
+    category => !hideEmptyCategories || !category.isEmpty
+  );
 
   useEffect(() => {
     const dialog = modalRef.current;
@@ -578,6 +584,19 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
           </button>
         </header>
         <div className={styles.modalControls}>
+          <label className={styles.categoryToggle}>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={hideEmptyCategories}
+              onChange={event => {
+                const checked = event.currentTarget.checked;
+                setHideEmptyCategories(checked);
+                saveSalesSettings('history-hide-empty-categories', checked);
+              }}
+            />
+            Приховати категорії без відвантажень
+          </label>
           <div className={styles.field}>
             <span>Групування</span>
             <div
@@ -657,7 +676,7 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
                   </thead>
 
                   <tbody>
-                    {modalStore.brands.length === 0 && (
+                    {visibleCategories.length === 0 && (
                       <tr>
                         <td
                           colSpan={periods.length + 1}
@@ -668,7 +687,7 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
                       </tr>
                     )}
 
-                    {modalStore.brands.map(brand => (
+                    {visibleCategories.map(brand => (
                       <Fragment key={`${modalStore.store}-${brand.label}`}>
                         {brand.isEmpty ? (
                           <tr className={styles.brandOnlyRowAlert}>
@@ -694,13 +713,13 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
 
                         {brand.products.map(product => (
                           <tr
-                            key={`${modalStore.store}-${brand.label}-${product.name}`}
+                            key={product.key ?? product.name}
                           >
                             <td>{product.name}</td>
 
                             {product.values.map((value, index) => (
                               <td
-                                key={`${modalStore.store}-${brand.label}-${product.name}-${index}`}
+                              key={periods[index]?.key ?? index}
                               >
                                 {formatHistoryCell(value)}
                               </td>
@@ -714,13 +733,13 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
               </div>
 
               <div className={styles.mobileHistory}>
-                {modalStore.brands.length === 0 && (
+                {visibleCategories.length === 0 && (
                   <p className={styles.emptyCell}>
                     Немає відвантажень за встановлений період.
                   </p>
                 )}
 
-                {modalStore.brands.map(brand => (
+                {visibleCategories.map(brand => (
                   <section
                     key={`${modalStore.code}-${brand.label}-mobile`}
                     className={[
@@ -745,7 +764,7 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
                       <>
                         {brand.products.map((product, productIndex) => (
                           <div
-                            key={`${product.name}-${productIndex}`}
+                            key={product.key ?? `${product.name}-${productIndex}`}
                             className={styles.mobileProductRow}
                           >
                             <p className={styles.mobileProductName}>

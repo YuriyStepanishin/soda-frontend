@@ -7,6 +7,7 @@ interface MultiSelectDropdownProps {
   selected: string[];
   onChange: (values: string[]) => void;
   searchable?: boolean;
+  itemLabels?: ReadonlyMap<string, string>;
 }
 
 export default function MultiSelectDropdown({
@@ -15,6 +16,7 @@ export default function MultiSelectDropdown({
   selected,
   onChange,
   searchable = false,
+  itemLabels,
 }: MultiSelectDropdownProps) {
   console.log('🔄 Render:', label);
 
@@ -60,9 +62,9 @@ export default function MultiSelectDropdown({
     if (!searchable || !search.trim()) return items;
 
     return items.filter(item =>
-      item.toLowerCase().includes(search.toLowerCase())
+      (itemLabels?.get(item) ?? item).toLowerCase().includes(search.toLowerCase())
     );
-  }, [items, search, searchable]);
+  }, [items, itemLabels, search, searchable]);
 
   const selectedText = useMemo(() => {
     if (selected.length === 0) return 'Усі';
@@ -93,7 +95,7 @@ export default function MultiSelectDropdown({
 
       <div
         className={styles.header}
-        title={selected.join(', ')}
+        title={selected.map(item => itemLabels?.get(item) ?? item).join(', ')}
         onClick={() => {
           console.log('📂 Toggle dropdown');
           setOpen(prev => {
@@ -114,8 +116,8 @@ export default function MultiSelectDropdown({
           ) : (
             <span className={styles.chipRow}>
               {visibleSelectedItems.map(item => (
-                <span key={item} className={styles.chip} title={item}>
-                  <span className={styles.chipText}>{item}</span>
+                <span key={item} className={styles.chip} title={itemLabels?.get(item) ?? item}>
+                  <span className={styles.chipText}>{itemLabels?.get(item) ?? item}</span>
                 </span>
               ))}
               {hiddenSelectedCount > 0 && (
@@ -171,7 +173,7 @@ export default function MultiSelectDropdown({
                   onChange={() => toggleItem(item)}
                 />
 
-                <span>{item}</span>
+                <span>{itemLabels?.get(item) ?? item}</span>
               </label>
             ))}
           </div>

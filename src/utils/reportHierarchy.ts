@@ -3,14 +3,19 @@ export type HierarchySource = {
   label: string;
   level?: number;
   dimensions?: Record<string, string | null>;
+  dimensionKeys?: Record<string, string | null>;
 };
 export type HierarchyNode<T> = T & { treeId: string; subRows: HierarchyNode<T>[] };
 
+export function reportRowIdentity(row: HierarchySource, fields: string[], level: number): string {
+  return JSON.stringify(fields.slice(0, level + 1).map(field => [
+    field, row.dimensionKeys?.[field] ?? row.dimensions?.[field] ?? null,
+  ]));
+}
+
 // Use the full dimension prefix; identical names under different parents stay separate.
 export function buildReportTree<T extends HierarchySource>(rows: T[], fields: string[]): HierarchyNode<T>[] {
-  const identity = (row: T, depth: number) => JSON.stringify(
-    fields.slice(0, depth + 1).map(field => [field, row.dimensions?.[field] ?? null])
-  );
+  const identity = (row: T, depth: number) => reportRowIdentity(row, fields, depth);
   const nodes = rows.map((row, index) => ({
     ...row,
     treeId: fields.length && row.dimensions && Object.keys(row.dimensions).length

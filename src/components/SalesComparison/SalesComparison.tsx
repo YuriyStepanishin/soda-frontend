@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import ExcelJS from 'exceljs';
 import type { SalesReportResponse, SalesReportRow } from '../../api/fetchSales';
 import { comparisonBucket } from '../../utils/salesPeriods';
-import { buildReportTree } from '../../utils/reportHierarchy';
+import { buildReportTree, reportRowIdentity } from '../../utils/reportHierarchy';
 import type { PreparedReportFile } from '../../utils/reportDelivery';
 import SalesExcelActions from '../SalesExcelActions';
 import styles from './SalesComparison.module.css';
@@ -35,7 +35,7 @@ export default function SalesComparison({ first, second, fields, metrics, format
   const firstDates = shortDate(firstLabel);
   const secondDates = shortDate(secondLabel);
   const keyOf = useCallback((row: SalesReportRow) => fields.length && row.dimensions
-    ? JSON.stringify(fields.slice(0, (row.level ?? 0) + 1).map(field => [field, row.dimensions?.[field] ?? null]))
+    ? reportRowIdentity(row, fields, row.level ?? 0)
     : row.id, [fields]);
 
   const { tree, firstByKey, secondByKey } = useMemo(() => {
