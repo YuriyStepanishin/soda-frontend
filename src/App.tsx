@@ -85,6 +85,8 @@ import UserMenu from './components/UserMenu/UserMenu';
 import AppDialog from './components/Navigation/AppDialog';
 
 import { clearAuthSession, getAuthSession } from './api/auth';
+import { apiGet } from './api/client';
+import { salesOfflineScope } from './api/salesOffline';
 import { startBackgroundSalesSync } from './api/backgroundSalesSync';
 import { backDestination } from './utils/navigation';
 
@@ -209,6 +211,31 @@ export default function App() {
     ['admin', 'manager', 'supervisor', 'agent'].includes(
       userRole ?? getAuthSession()?.user.role ?? ''
     );
+  useEffect(() => {
+    if (!email || !canUseLaskaTools) return;
+    const scope = salesOfflineScope();
+    if (!scope) return;
+    let stopped = false;
+    const current = () => !stopped && navigator.onLine && salesOfflineScope() === scope;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        if (!current()) return;
+        await queryClient.prefetchQuery({
+          queryKey: ['laska-route-sales', email, '', '', '', 'uah'],
+          queryFn: ({ signal }) => apiGet('/api/laska/route-sales', { authenticated: true, signal, query: { metric: 'uah' } }),
+          staleTime: 5 * 60_000, gcTime: 60 * 60_000, retry: false,
+        });
+        if (!current()) return;
+        await queryClient.prefetchQuery({
+          queryKey: ['laska-territory', email, { department: '', route: '', group: '', period: '13' }],
+          queryFn: ({ signal }) => apiGet('/api/laska/route-sales/territory', { authenticated: true, signal, query: { period: '13' } }),
+          staleTime: 5 * 60_000, gcTime: 60 * 60_000, retry: false,
+        });
+      })();
+    }, 2000);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [email, canUseLaskaTools, queryClient]);
+
   const canOpenLaskaGallery =
     activeDatabase === 'laska' && canAccessSection(userRole, 'gallery');
   const canOpenReceivables =

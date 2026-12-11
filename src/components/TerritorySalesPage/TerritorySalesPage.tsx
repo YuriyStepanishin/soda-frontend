@@ -1,7 +1,9 @@
-import { useMemo, useState, type PropsWithChildren } from 'react';
+import { useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiGet, ApiError } from '../../api/client';
+import { useAnalyticsSnapshot } from '../../hooks/useAnalyticsSnapshot';
 import { getUserRole } from '../../config/userRoles';
+import AnalyticsFreshness from '../AnalyticsFreshness/AnalyticsFreshness';
 import Loader from '../Loader/Loader';
 import RouteSalesFilters, { type RouteAgent, type RouteTrend } from '../RouteSalesPage/RouteSalesFilters';
 import routeStyles from '../RouteSalesPage/RouteSalesPage.module.css';
@@ -118,7 +120,9 @@ function StoreGroups({ email, scope, store, route, metric }: {
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ['laska-territory-store', email, scope, store],
     queryFn: ({ signal }) => apiGet<{ rows: GroupRow[] }>(endpoint, { authenticated: true, signal, query: { ...scope, store } }),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
+    gcTime: 60 * 60_000,
+    networkMode: 'offlineFirst',
     retry: false,
   });
 
@@ -186,16 +190,26 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const [selectedLocalities, setSelectedLocalities] = useState<ReadonlySet<string>>(() => new Set());
   const route = { seasonal };
   const scope = { department, route: routeCode, group, period };
+  const forceRefresh = useRef(false);
   const report = useQuery({
     queryKey: ['laska-territory', email, scope],
-    queryFn: ({ signal }) => apiGet<TerritoryReport>(endpoint, { authenticated: true, signal, query: scope }),
-    staleTime: 60_000,
+    queryFn: ({ signal }) => {
+      const force = forceRefresh.current;
+      forceRefresh.current = false;
+      return apiGet<TerritoryReport>(endpoint, { authenticated: true, signal, query: scope, forceRefresh: force });
+    },
+    staleTime: 5 * 60_000,
+    gcTime: 60 * 60_000,
+    networkMode: 'offlineFirst',
     placeholderData: keepPreviousData,
     retry: false,
   });
 
-  const data = report.data;
-  const sourceRows = report.isPlaceholderData ? undefined : data?.rows;
+  const accessDenied = report.error instanceof ApiError && [401, 403].includes(report.error.status);
+  const exactData = report.isPlaceholderData ? undefined : report.data;
+  const snapshot = useAnalyticsSnapshot<TerritoryReport>(endpoint, scope, !exactData && report.isFetching && !accessDenied);
+  const data = accessDenied ? undefined : exactData ?? snapshot;
+  const sourceRows = data?.rows;
   const localities = useMemo(() => [...new Set(sourceRows?.map(row => row.locality || 'Без населеного пункту'))].sort(textOrder), [sourceRows]);
   const stores = useMemo(() => {
     if (!sourceRows) return [];
@@ -228,7 +242,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
 
   return (
     <section className={routeStyles.page} aria-label="Розвиток території">
-      <header className={routeStyles.header}><h2>Розвиток території</h2></header>
+      <header className={routeStyles.header}><div><h2>Розвиток території</h2><AnalyticsFreshness path={endpoint} query={scope} fetching={report.isFetching} onRefresh={() => { forceRefresh.current = true; void report.refetch(); }} /></div></header>
       <RouteSalesFilters
         departments={selectDepartment ? departments : undefined}
         agents={selectAgent ? routes.filter(entry => !department || entry.departments.includes(department)) : undefined}
@@ -266,9 +280,9 @@ export default function TerritorySalesPage({ email }: { email: string }) {
         <div className={routeStyles.buttons} role="group" aria-label="Одиниця вимірювання">
           {(['kg', 'uah'] as const).map(value => <button key={value} type="button" aria-pressed={metric === value} onClick={() => setMetric(value)}>{units[value]}</button>)}
         </div>
-        {!!bins.length && !report.isPlaceholderData && <small>{weekLabel(bins[0][0], last)} · завершені тижні</small>}
+        {!!bins.length && !!data && <small>{weekLabel(bins[0][0], last)} · завершені тижні</small>}
       </div>
-      {(report.isPending || report.isPlaceholderData) && <Loader inline label="Завантажуємо розвиток території…" />}
+      {(report.isPending || report.isPlaceholderData) && !data && <Loader inline label="Завантажуємо розвиток території…" />}
       {report.isError && (
         <p role="alert">
           {report.error instanceof ApiError && report.error.status === 404 ? (import.meta.env.DEV ? 'Локальний звіт недоступний. Перевірте, чи запущено локальний бекенд SODA з маршрутом звіту та чи вказано його адресу у VITE_API_URL.' : 'Звіт ще недоступний на сервері.') : report.error.message}

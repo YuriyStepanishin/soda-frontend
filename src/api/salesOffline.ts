@@ -13,10 +13,11 @@ class SalesOfflineDB extends Dexie {
 const db = new SalesOfflineDB();
 export const OFFLINE_SESSION_KEY = 'soda:offline-session';
 let generation = 0;
-let lastPruneAt = 0;
+const lastPruneAt = new Map<string, number>();
+const cacheCategory = (path: string) => path === '/api/sales/route-history' ? 'history' : path.startsWith('/api/laska/route-sales') ? 'analytics' : 'sales';
 const PRUNE_INTERVAL_MS = 15 * 60 * 1000;
 const statuses = new Map<string, ReadStatus>();
-const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history']);
+const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history', '/api/laska/route-sales', '/api/laska/route-sales/groups', '/api/laska/route-sales/territory']);
 export const OFFLINE_STATUS_EVENT = 'soda:offline-sales-status';
 const emit = () => window.dispatchEvent(new Event(OFFLINE_STATUS_EVENT));
 export type HistorySyncStatus = { completed: number; total: number; running: boolean; savedAt: number };
@@ -33,6 +34,21 @@ export async function savedSalesResponse<T>(url: string, maxAgeMs = 15 * 60 * 10
   if (entry && Date.now() - entry.savedAt < maxAgeMs) return entry.data as T;
 }
 
+
+// Read only an exact analytics snapshot, and never publish data across an auth change.
+export async function readAnalyticsSnapshot<T>(path: string, signal?: AbortSignal): Promise<{ data: T; savedAt: number } | undefined> {
+  const scope = salesOfflineScope();
+  const started = generation;
+  const url = new URL(path, API_BASE_URL);
+  if (!scope || cacheCategory(url.pathname) !== 'analytics' || !paths.has(url.pathname)) return;
+  url.searchParams.sort();
+  const entry = await db.entries.get(`${scope}\n${url}`).catch(() => undefined);
+  if (signal?.aborted || generation !== started || salesOfflineScope() !== scope || !entry ||
+      entry.scope !== scope || entry.savedAt > Date.now() || Date.now() - entry.savedAt > OFFLINE_MAX_AGE) return;
+  statuses.set(`${scope}\n${canonicalPath(path)}`, { source: 'device', savedAt: entry.savedAt });
+  emit();
+  return { data: entry.data as T, savedAt: entry.savedAt };
+}
 
 function canonicalPath(path: string): string {
   const url = new URL(path, API_BASE_URL);
@@ -112,11 +128,12 @@ export async function clearSalesOffline(): Promise<void> {
 
 export async function offlineSalesGet<T>(
   path: string, url: string, headers: Headers, signal: AbortSignal | undefined,
-  parse: (response: Response) => Promise<T>,
+  parse: (response: Response) => Promise<T>, forceRefresh = false,
 ): Promise<T> {
   const scope = salesOfflineScope();
   const pathname = new URL(path, API_BASE_URL).pathname;
   if (!scope || !paths.has(pathname)) return parse(await fetch(url, { headers, signal }));
+  const category = cacheCategory(pathname);
   const requestGeneration = generation;
   const isCurrent = () => generation === requestGeneration && salesOfflineScope() === scope;
   const canonicalUrl = new URL(url);
@@ -128,6 +145,18 @@ export async function offlineSalesGet<T>(
     const existing = await db.entries.get(key).catch(() => undefined);
     const kyivDay = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
     if (existing?.scope === scope && existing.savedAt <= Date.now() && kyivDay(existing.savedAt) === kyivDay(Date.now())) {
+      statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
+      emit();
+      return existing.data as T;
+    }
+  }
+  // Analytics use a short exact-request cache, isolated by session and permissions.
+  if (!forceRefresh && pathname.startsWith('/api/laska/route-sales') && navigator.onLine && !signal?.aborted) {
+    const existing = await db.entries.get(key).catch(() => undefined);
+    const now = Date.now();
+    const day = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
+    if (isCurrent() && !signal?.aborted && existing?.scope === scope &&
+        existing.savedAt <= now && now - existing.savedAt < 5 * 60_000 && day(existing.savedAt) === day(now)) {
       statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
       emit();
       return existing.data as T;
@@ -151,19 +180,22 @@ export async function offlineSalesGet<T>(
         await db.entries.where('scope').equals(scope).delete();
       },
       put: async entry => {
-        if (entry.bytes > 8 * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
+        if (entry.bytes > (category === 'analytics' ? 96 : 8) * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
         await db.transaction('rw', db.entries, async () => {
           if (!isCurrent()) return;
           await db.entries.put(entry);
           // Avoid scanning the entire offline database after every downloaded store.
           // Prune periodically while retaining the existing 200MB history budget.
-          if (Date.now() - lastPruneAt >= PRUNE_INTERVAL_MS) {
+          if (category === 'analytics' || Date.now() - (lastPruneAt.get(category) ?? 0) >= PRUNE_INTERVAL_MS) {
             await db.entries.where('savedAt').below(Date.now() - OFFLINE_MAX_AGE).delete();
-            const history = pathname === '/api/sales/route-history';
-            const all = (await db.entries.orderBy('savedAt').toArray()).filter(item =>
-              new URL(item.key.slice(item.scope.length + 1)).pathname === '/api/sales/route-history' ? history : !history);
-            const maxBytes = (history ? 200 : 25) * 1024 * 1024;
-            const maxEntries = history ? 10000 : 50;
+            const all: Pick<OfflineEntry, 'key' | 'bytes'>[] = [];
+            await db.entries.orderBy('savedAt').each(item => {
+              try {
+                if (cacheCategory(new URL(item.key.slice(item.scope.length + 1)).pathname) === category) all.push({ key: item.key, bytes: item.bytes });
+              } catch { /* Ignore malformed legacy keys. */ }
+            });
+            const maxBytes = (category === 'history' ? 200 : category === 'analytics' ? 160 : 25) * 1024 * 1024;
+            const maxEntries = category === 'history' ? 10000 : category === 'analytics' ? 200 : 50;
             let size = all.reduce((sum, item) => sum + item.bytes, 0);
             let count = all.length;
             for (const item of all) {
@@ -172,7 +204,7 @@ export async function offlineSalesGet<T>(
               size -= item.bytes;
               count--;
             }
-            lastPruneAt = Date.now();
+            lastPruneAt.set(category, Date.now());
           }
         });
       },
@@ -181,7 +213,7 @@ export async function offlineSalesGet<T>(
       const controller = new AbortController();
       const abort = () => controller.abort();
       signal?.addEventListener('abort', abort, { once: true });
-      const timer = window.setTimeout(() => controller.abort(new DOMException('Повільне з’єднання', 'TimeoutError')), hasCopy ? 8000 : 30000);
+      const timer = window.setTimeout(() => controller.abort(new DOMException('Повільне з’єднання', 'TimeoutError')), category === 'analytics' ? 90_000 : hasCopy ? 8000 : 30000);
       try {
         const response = await fetch(url, { headers, signal: controller.signal });
         const data = await parse(response);

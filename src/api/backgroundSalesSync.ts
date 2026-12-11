@@ -48,7 +48,7 @@ export function startBackgroundSalesSync(): () => void {
         if (tenant === 'laska') lists.push(url);
       }
       const freshToday = (savedAt: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(savedAt)) === date;
-      const requests = [...saved.filter(request => new URL(request.url).pathname !== '/api/sales/route-history').map(request => ({ ...request, savedAt: freshToday(request.savedAt) ? Date.now() : 0 }))];
+      const requests = [...saved.filter(request => { const path = new URL(request.url).pathname; return path !== '/api/sales/route-history' && !path.startsWith('/api/laska/route-sales'); }).map(request => ({ ...request, savedAt: freshToday(request.savedAt) ? Date.now() : 0 }))];
       for (const url of defaults) {
         if (!lists.includes(url)) requests.unshift({ url: url.toString(), savedAt: 0 });
       }
