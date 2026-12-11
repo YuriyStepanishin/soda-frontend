@@ -619,8 +619,9 @@ export default function App() {
               }
               onOpenDictionaries={() =>
                 runProtectedAction(() => {
-                  setDictionarySection('products');
-                  setPage('dictionaries');
+                  window.dispatchEvent(
+                    new CustomEvent('soda:open-section', { detail: 'Довідники' })
+                  );
                 })
               }
               canOpenDictionaries={canOpenDictionaries}
