@@ -156,9 +156,10 @@ export default function App() {
     else localStorage.removeItem('activeTenant');
   }, [activeDatabase]);
 
+  const analyticsOpen = page === 'territory-sales' || page === 'route-sales';
   useEffect(() => {
-    if (email && activeDatabase && page !== 'territory-sales' && page !== 'route-sales') return startBackgroundSalesSync();
-  }, [email, activeDatabase, page === 'territory-sales' || page === 'route-sales']);
+    if (email && activeDatabase && !analyticsOpen) return startBackgroundSalesSync();
+  }, [email, activeDatabase, analyticsOpen]);
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(
     () => !email || !activeDatabase
@@ -221,14 +222,14 @@ export default function App() {
       void (async () => {
         if (!current()) return;
         await queryClient.prefetchQuery({
-          queryKey: ['laska-route-sales', email, '', '', '', 'uah'],
-          queryFn: ({ signal }) => apiGet('/api/laska/route-sales', { authenticated: true, signal, query: { metric: 'uah' } }),
+          queryKey: ['laska-route-sales-filters', email],
+          queryFn: ({ signal }) => apiGet('/api/laska/route-sales/filters', { authenticated: true, signal }),
           staleTime: 5 * 60_000, gcTime: 60 * 60_000, retry: false,
         });
         if (!current()) return;
         await queryClient.prefetchQuery({
-          queryKey: ['laska-territory', email, { department: '', route: '', group: '', period: '13' }],
-          queryFn: ({ signal }) => apiGet('/api/laska/route-sales/territory', { authenticated: true, signal, query: { period: '13' } }),
+          queryKey: ['laska-territory-filters', email],
+          queryFn: ({ signal }) => apiGet('/api/laska/route-sales/territory/filters', { authenticated: true, signal }),
           staleTime: 5 * 60_000, gcTime: 60 * 60_000, retry: false,
         });
       })();
