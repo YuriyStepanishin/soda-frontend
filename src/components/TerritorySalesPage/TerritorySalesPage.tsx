@@ -120,6 +120,7 @@ function StoreGroups({ email, scope, store, route, metric }: {
     queryFn: ({ signal }) => apiGet<{ rows: GroupRow[] }>(endpoint, { authenticated: true, signal, query: { ...scope, store } }),
     staleTime: 5 * 60_000,
     gcTime: 60 * 60_000,
+    networkMode: 'offlineFirst',
     retry: false,
   });
 
@@ -192,6 +193,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
     queryFn: ({ signal }) => apiGet<TerritoryReport>(endpoint, { authenticated: true, signal, query: scope }),
     staleTime: 5 * 60_000,
     gcTime: 60 * 60_000,
+    networkMode: 'offlineFirst',
     placeholderData: keepPreviousData,
     retry: false,
   });
