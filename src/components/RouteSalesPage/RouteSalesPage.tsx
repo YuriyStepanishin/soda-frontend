@@ -1,7 +1,8 @@
-import { Fragment, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { Fragment, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '../../api/client';
 import { getUserRole } from '../../config/userRoles';
+import AnalyticsFreshness from '../AnalyticsFreshness/AnalyticsFreshness';
 import Loader from '../Loader/Loader';
 import RouteSalesGroups, { RoutePointCard, type GroupScope } from './RouteSalesGroups';
 import { active, avg, difference, money } from './routeSalesMetrics';
@@ -84,19 +85,15 @@ export default function RouteSalesPage({ email }: { email: string }) {
   const unit = metric === 'kg' ? 'кг' : 'грн';
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const forceRefresh = useRef(false);
+  const reportQuery = { department: selectDepartment ? department || undefined : undefined, agent: selectAgent ? agent || undefined : undefined, group: group || undefined, metric };
   const report = useQuery({
     queryKey: ['laska-route-sales', email, department, agent, group, metric],
-    queryFn: ({ signal }) =>
-      apiGet<Report>('/api/laska/route-sales', {
-        authenticated: true,
-        signal,
-        query: {
-          department: selectDepartment ? department || undefined : undefined,
-          agent: selectAgent ? agent || undefined : undefined,
-          group: group || undefined,
-          metric,
-        },
-      }),
+    queryFn: ({ signal }) => {
+      const force = forceRefresh.current;
+      forceRefresh.current = false;
+      return apiGet<Report>('/api/laska/route-sales', { authenticated: true, signal, query: reportQuery, forceRefresh: force });
+    },
     retry: false,
     staleTime: 5 * 60_000,
     gcTime: 60 * 60_000,
@@ -320,6 +317,7 @@ export default function RouteSalesPage({ email }: { email: string }) {
         <div>
           <h2>Продажі по маршрутах</h2>
           <p>10 завершених тижнів + поточний · {unit}</p>
+          <AnalyticsFreshness path="/api/laska/route-sales" query={reportQuery} fetching={report.isFetching} onRefresh={() => { forceRefresh.current = true; void report.refetch(); }} />
         </div>
         <button
           type="button"
