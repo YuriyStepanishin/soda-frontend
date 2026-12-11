@@ -1,7 +1,8 @@
-import { useMemo, useState, type PropsWithChildren } from 'react';
+import { useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiGet, ApiError } from '../../api/client';
 import { getUserRole } from '../../config/userRoles';
+import AnalyticsFreshness from '../AnalyticsFreshness/AnalyticsFreshness';
 import Loader from '../Loader/Loader';
 import RouteSalesFilters, { type RouteAgent, type RouteTrend } from '../RouteSalesPage/RouteSalesFilters';
 import routeStyles from '../RouteSalesPage/RouteSalesPage.module.css';
@@ -188,9 +189,14 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const [selectedLocalities, setSelectedLocalities] = useState<ReadonlySet<string>>(() => new Set());
   const route = { seasonal };
   const scope = { department, route: routeCode, group, period };
+  const forceRefresh = useRef(false);
   const report = useQuery({
     queryKey: ['laska-territory', email, scope],
-    queryFn: ({ signal }) => apiGet<TerritoryReport>(endpoint, { authenticated: true, signal, query: scope }),
+    queryFn: ({ signal }) => {
+      const force = forceRefresh.current;
+      forceRefresh.current = false;
+      return apiGet<TerritoryReport>(endpoint, { authenticated: true, signal, query: scope, forceRefresh: force });
+    },
     staleTime: 5 * 60_000,
     gcTime: 60 * 60_000,
     networkMode: 'offlineFirst',
@@ -232,7 +238,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
 
   return (
     <section className={routeStyles.page} aria-label="Розвиток території">
-      <header className={routeStyles.header}><h2>Розвиток території</h2></header>
+      <header className={routeStyles.header}><div><h2>Розвиток території</h2><AnalyticsFreshness path={endpoint} query={scope} fetching={report.isFetching} onRefresh={() => { forceRefresh.current = true; void report.refetch(); }} /></div></header>
       <RouteSalesFilters
         departments={selectDepartment ? departments : undefined}
         agents={selectAgent ? routes.filter(entry => !department || entry.departments.includes(department)) : undefined}
