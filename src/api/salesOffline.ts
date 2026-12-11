@@ -13,7 +13,8 @@ class SalesOfflineDB extends Dexie {
 const db = new SalesOfflineDB();
 export const OFFLINE_SESSION_KEY = 'soda:offline-session';
 let generation = 0;
-let lastPruneAt = 0;
+const lastPruneAt = new Map<string, number>();
+const cacheCategory = (path: string) => path === '/api/sales/route-history' ? 'history' : path.startsWith('/api/laska/route-sales') ? 'analytics' : 'sales';
 const PRUNE_INTERVAL_MS = 15 * 60 * 1000;
 const statuses = new Map<string, ReadStatus>();
 const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history', '/api/laska/route-sales', '/api/laska/route-sales/groups', '/api/laska/route-sales/territory']);
@@ -117,6 +118,7 @@ export async function offlineSalesGet<T>(
   const scope = salesOfflineScope();
   const pathname = new URL(path, API_BASE_URL).pathname;
   if (!scope || !paths.has(pathname)) return parse(await fetch(url, { headers, signal }));
+  const category = cacheCategory(pathname);
   const requestGeneration = generation;
   const isCurrent = () => generation === requestGeneration && salesOfflineScope() === scope;
   const canonicalUrl = new URL(url);
@@ -163,19 +165,22 @@ export async function offlineSalesGet<T>(
         await db.entries.where('scope').equals(scope).delete();
       },
       put: async entry => {
-        if (entry.bytes > 8 * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
+        if (entry.bytes > (category === 'analytics' ? 96 : 8) * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
         await db.transaction('rw', db.entries, async () => {
           if (!isCurrent()) return;
           await db.entries.put(entry);
           // Avoid scanning the entire offline database after every downloaded store.
           // Prune periodically while retaining the existing 200MB history budget.
-          if (Date.now() - lastPruneAt >= PRUNE_INTERVAL_MS) {
+          if (category === 'analytics' || Date.now() - (lastPruneAt.get(category) ?? 0) >= PRUNE_INTERVAL_MS) {
             await db.entries.where('savedAt').below(Date.now() - OFFLINE_MAX_AGE).delete();
-            const history = pathname === '/api/sales/route-history';
-            const all = (await db.entries.orderBy('savedAt').toArray()).filter(item =>
-              new URL(item.key.slice(item.scope.length + 1)).pathname === '/api/sales/route-history' ? history : !history);
-            const maxBytes = (history ? 200 : 25) * 1024 * 1024;
-            const maxEntries = history ? 10000 : 50;
+            const all: Pick<OfflineEntry, 'key' | 'bytes'>[] = [];
+            await db.entries.orderBy('savedAt').each(item => {
+              try {
+                if (cacheCategory(new URL(item.key.slice(item.scope.length + 1)).pathname) === category) all.push({ key: item.key, bytes: item.bytes });
+              } catch { /* Ignore malformed legacy keys. */ }
+            });
+            const maxBytes = (category === 'history' ? 200 : category === 'analytics' ? 160 : 25) * 1024 * 1024;
+            const maxEntries = category === 'history' ? 10000 : category === 'analytics' ? 200 : 50;
             let size = all.reduce((sum, item) => sum + item.bytes, 0);
             let count = all.length;
             for (const item of all) {
@@ -184,7 +189,7 @@ export async function offlineSalesGet<T>(
               size -= item.bytes;
               count--;
             }
-            lastPruneAt = Date.now();
+            lastPruneAt.set(category, Date.now());
           }
         });
       },
@@ -193,7 +198,7 @@ export async function offlineSalesGet<T>(
       const controller = new AbortController();
       const abort = () => controller.abort();
       signal?.addEventListener('abort', abort, { once: true });
-      const timer = window.setTimeout(() => controller.abort(new DOMException('Повільне з’єднання', 'TimeoutError')), hasCopy ? 8000 : 30000);
+      const timer = window.setTimeout(() => controller.abort(new DOMException('Повільне з’єднання', 'TimeoutError')), category === 'analytics' ? 90_000 : hasCopy ? 8000 : 30000);
       try {
         const response = await fetch(url, { headers, signal: controller.signal });
         const data = await parse(response);
