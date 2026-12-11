@@ -1,6 +1,7 @@
 import { Fragment, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { apiGet } from '../../api/client';
+import { apiGet, ApiError } from '../../api/client';
+import { useAnalyticsSnapshot } from '../../hooks/useAnalyticsSnapshot';
 import { getUserRole } from '../../config/userRoles';
 import AnalyticsFreshness from '../AnalyticsFreshness/AnalyticsFreshness';
 import Loader from '../Loader/Loader';
@@ -99,7 +100,9 @@ export default function RouteSalesPage({ email }: { email: string }) {
     gcTime: 60 * 60_000,
     networkMode: 'offlineFirst',
   });
-  const data = report.data;
+  const accessDenied = report.error instanceof ApiError && [401, 403].includes(report.error.status);
+  const snapshot = useAnalyticsSnapshot<Report>('/api/laska/route-sales', reportQuery, !report.data && report.isFetching && !accessDenied);
+  const data = accessDenied ? undefined : report.data ?? snapshot;
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const agents = data?.agents ?? [];
   const departments = [
@@ -356,7 +359,7 @@ export default function RouteSalesPage({ email }: { email: string }) {
         onClearLocalities={() => setSelectedLocalities(new Set())}
       />
 
-      {report.isPending && <Loader inline label="Завантажуємо продажі…" />}
+      {report.isPending && !data && <Loader inline label="Завантажуємо продажі…" />}
       {report.isError && (
         <div role="alert">
           {report.error.message}{' '}
