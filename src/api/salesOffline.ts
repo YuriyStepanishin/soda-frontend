@@ -35,6 +35,21 @@ export async function savedSalesResponse<T>(url: string, maxAgeMs = 15 * 60 * 10
 }
 
 
+// Read only an exact analytics snapshot, and never publish data across an auth change.
+export async function readAnalyticsSnapshot<T>(path: string, signal?: AbortSignal): Promise<{ data: T; savedAt: number } | undefined> {
+  const scope = salesOfflineScope();
+  const started = generation;
+  const url = new URL(path, API_BASE_URL);
+  if (!scope || cacheCategory(url.pathname) !== 'analytics' || !paths.has(url.pathname)) return;
+  url.searchParams.sort();
+  const entry = await db.entries.get(`${scope}\n${url}`).catch(() => undefined);
+  if (signal?.aborted || generation !== started || salesOfflineScope() !== scope || !entry ||
+      entry.scope !== scope || entry.savedAt > Date.now() || Date.now() - entry.savedAt > OFFLINE_MAX_AGE) return;
+  statuses.set(`${scope}\n${canonicalPath(path)}`, { source: 'device', savedAt: entry.savedAt });
+  emit();
+  return { data: entry.data as T, savedAt: entry.savedAt };
+}
+
 function canonicalPath(path: string): string {
   const url = new URL(path, API_BASE_URL);
   url.searchParams.sort();
