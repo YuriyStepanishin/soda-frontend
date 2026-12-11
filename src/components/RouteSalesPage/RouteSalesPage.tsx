@@ -98,7 +98,8 @@ export default function RouteSalesPage({ email }: { email: string }) {
         },
       }),
     retry: false,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
+    gcTime: 60 * 60_000,
   });
   const data = report.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
