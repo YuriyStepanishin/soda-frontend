@@ -6,6 +6,7 @@ export type RouteHistoryPeriod = {
 };
 
 export type RouteHistoryProduct = {
+  key?: string;
   name: string;
   values: number[];
 };
@@ -114,6 +115,7 @@ type RawRouteHistoryData = {
       packing?: string;
       product?: string;
       productCode?: string | null;
+      productKey?: string | null;
       startDate: string;
       quantity: number;
       periods?: Record<string, { quantity: number }>;
@@ -203,7 +205,7 @@ function mapRouteHistory(
     source.forEach((value, index) => (target[index] += value));
 
   const stores = data.stores.map(store => {
-    const grouped = new Map<string, Map<string, number[]>>();
+    const grouped = new Map<string, Map<string, RouteHistoryProduct>>();
 
     store.items.forEach(item => {
       const product = normalizeText(item.product);
@@ -223,11 +225,11 @@ function mapRouteHistory(
       if (!product) return;
 
       const products = grouped.get(label)!;
-      if (!products.has(product)) {
-        products.set(product, Array(periods.length).fill(0));
-      }
-
-      const values = products.get(product)!;
+      const code = normalizeText(item.productCode ?? undefined);
+      const key = item.productKey || (code ? 'code:' + code : 'name:' + product);
+      const entry = products.get(key) ?? { key, name: product, values: Array<number>(periods.length).fill(0) };
+      products.set(key, entry);
+      const { values } = entry;
       if (item.periods) {
         for (const [key, cell] of Object.entries(item.periods)) {
           const index = periodIndex.get(key);
@@ -248,8 +250,7 @@ function mapRouteHistory(
         return rankDifference || a.localeCompare(b, 'uk');
       })
       .map(([label, productsMap]) => {
-        const products = Array.from(productsMap.entries())
-          .map(([name, values]) => ({ name, values }))
+        const products = Array.from(productsMap.values())
           .sort((a, b) => a.name.localeCompare(b.name, 'uk'));
         const totals: number[] = Array(periods.length).fill(0);
         products.forEach(product => sum(totals, product.values));

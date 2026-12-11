@@ -713,13 +713,13 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
 
                         {brand.products.map(product => (
                           <tr
-                            key={`${modalStore.store}-${brand.label}-${product.name}`}
+                            key={product.key ?? product.name}
                           >
                             <td>{product.name}</td>
 
                             {product.values.map((value, index) => (
                               <td
-                                key={`${modalStore.store}-${brand.label}-${product.name}-${index}`}
+                              key={periods[index]?.key ?? index}
                               >
                                 {formatHistoryCell(value)}
                               </td>
@@ -764,7 +764,7 @@ export default function RouteHistoryPage({ onBack, database, initialStore }: Pro
                       <>
                         {brand.products.map((product, productIndex) => (
                           <div
-                            key={`${product.name}-${productIndex}`}
+                            key={product.key ?? `${product.name}-${productIndex}`}
                             className={styles.mobileProductRow}
                           >
                             <p className={styles.mobileProductName}>

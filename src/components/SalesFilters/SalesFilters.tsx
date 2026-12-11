@@ -1,6 +1,7 @@
 import SortableSalesParameters from './SortableSalesParameters';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import type { SalesFiltersState } from '../../hooks/useSalesFilters';
+import type { SalesIdentityOption } from '../../api/fetchSales';
 
 import styles from './SalesFilters.module.css';
 import MultiSelectDropdown from '../MultiSelectDropdown/MultiSelectDropdown';
@@ -46,6 +47,7 @@ type Props = {
 
   stores: string[];
   products: string[];
+  identityOptions?: { stores: SalesIdentityOption[]; products: SalesIdentityOption[] };
   brands: string[];
   groups: string[];
   subgroups: string[];
@@ -91,6 +93,7 @@ export default function SalesFilters({
 
   stores,
   products,
+  identityOptions,
   brands,
   groups,
   subgroups,
@@ -309,7 +312,8 @@ export default function SalesFilters({
 
             <MultiSelectDropdown
               label="Торгові точки"
-              items={stores}
+              items={identityOptions?.stores.map(option => option.value) ?? stores}
+              itemLabels={identityOptions && new Map(identityOptions.stores.map(option => [option.value, option.label]))}
               selected={filters.stores}
               onChange={value => updateFilters({ stores: value })}
               searchable
@@ -345,7 +349,8 @@ export default function SalesFilters({
 
             <MultiSelectDropdown
               label="Товар"
-              items={products}
+              items={identityOptions?.products.map(option => option.value) ?? products}
+              itemLabels={identityOptions && new Map(identityOptions.products.map(option => [option.value, option.label]))}
               selected={filters.products}
               onChange={value => updateFilters({ products: value })}
               searchable

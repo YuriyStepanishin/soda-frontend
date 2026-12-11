@@ -227,7 +227,7 @@ function appendJoinedValues(
   const normalizedValues = normalizeFilterValues(values);
 
   if (normalizedValues.length) {
-    query[key] = key === 'stores' && getActiveTenant() === 'laska'
+    query[key] = ['stores', 'products'].includes(key) && getActiveTenant() === 'laska'
       ? JSON.stringify(normalizedValues)
       : normalizedValues.join(',');
   }
@@ -451,6 +451,7 @@ export interface SalesReportRow {
   path?: string;
   level?: number;
   dimensions?: Record<string, string>;
+  dimensionKeys?: Record<string, string | null>;
   quantity: number;
   stores: number;
   weight: number;
@@ -626,13 +627,18 @@ export type SalesFiltersResponse = {
   products?: string[];
 };
 
+export type SalesIdentityOption = { value: string; label: string };
+
 export const fetchSalesFilters = async (
   filtersInput: unknown = {}, signal?: AbortSignal
-): Promise<SalesFiltersResponse> => {
+): Promise<SalesFiltersResponse & {
+  identityOptions?: { stores: SalesIdentityOption[]; products: SalesIdentityOption[] };
+}> => {
   // Returns dynamic filter dictionaries based on already selected constraints.
   const filters = isSalesFilters(filtersInput) ? filtersInput : {};
 
   const query: Record<string, string | number> = {};
+  if (getActiveTenant() === 'laska') query.identities = 'codes';
 
   appendJoinedValues(query, 'department', filters.department);
   appendJoinedValues(query, 'agent', filters.agent);
