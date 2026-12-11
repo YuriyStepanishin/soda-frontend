@@ -16,7 +16,7 @@ let generation = 0;
 let lastPruneAt = 0;
 const PRUNE_INTERVAL_MS = 15 * 60 * 1000;
 const statuses = new Map<string, ReadStatus>();
-const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history']);
+const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history', '/api/laska/route-sales', '/api/laska/route-sales/groups', '/api/laska/route-sales/territory']);
 export const OFFLINE_STATUS_EVENT = 'soda:offline-sales-status';
 const emit = () => window.dispatchEvent(new Event(OFFLINE_STATUS_EVENT));
 export type HistorySyncStatus = { completed: number; total: number; running: boolean; savedAt: number };
@@ -128,6 +128,18 @@ export async function offlineSalesGet<T>(
     const existing = await db.entries.get(key).catch(() => undefined);
     const kyivDay = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
     if (existing?.scope === scope && existing.savedAt <= Date.now() && kyivDay(existing.savedAt) === kyivDay(Date.now())) {
+      statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
+      emit();
+      return existing.data as T;
+    }
+  }
+  // Analytics use a short exact-request cache, isolated by session and permissions.
+  if (pathname.startsWith('/api/laska/route-sales') && navigator.onLine && !signal?.aborted) {
+    const existing = await db.entries.get(key).catch(() => undefined);
+    const now = Date.now();
+    const day = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
+    if (isCurrent() && !signal?.aborted && existing?.scope === scope &&
+        existing.savedAt <= now && now - existing.savedAt < 5 * 60_000 && day(existing.savedAt) === day(now)) {
       statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
       emit();
       return existing.data as T;
