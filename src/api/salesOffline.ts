@@ -112,7 +112,7 @@ export async function clearSalesOffline(): Promise<void> {
 
 export async function offlineSalesGet<T>(
   path: string, url: string, headers: Headers, signal: AbortSignal | undefined,
-  parse: (response: Response) => Promise<T>,
+  parse: (response: Response) => Promise<T>, forceRefresh = false,
 ): Promise<T> {
   const scope = salesOfflineScope();
   const pathname = new URL(path, API_BASE_URL).pathname;
@@ -134,7 +134,7 @@ export async function offlineSalesGet<T>(
     }
   }
   // Analytics use a short exact-request cache, isolated by session and permissions.
-  if (pathname.startsWith('/api/laska/route-sales') && navigator.onLine && !signal?.aborted) {
+  if (!forceRefresh && pathname.startsWith('/api/laska/route-sales') && navigator.onLine && !signal?.aborted) {
     const existing = await db.entries.get(key).catch(() => undefined);
     const now = Date.now();
     const day = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
