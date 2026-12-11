@@ -86,6 +86,11 @@ export default function RouteSalesPage({ email }: { email: string }) {
   const unit = metric === 'kg' ? 'кг' : 'грн';
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const filterQuery = useQuery({
+    queryKey: ['laska-route-sales-filters', email],
+    queryFn: ({ signal }) => apiGet<{ agents: RouteAgent[]; groups: string[] }>('/api/laska/route-sales/filters', { authenticated: true, signal }),
+    staleTime: 5 * 60_000, gcTime: 60 * 60_000, networkMode: 'offlineFirst', retry: false,
+  });
   const forceRefresh = useRef(false);
   const reportQuery = { department: selectDepartment ? department || undefined : undefined, agent: selectAgent ? agent || undefined : undefined, group: group || undefined, metric };
   const report = useQuery({
@@ -104,7 +109,7 @@ export default function RouteSalesPage({ email }: { email: string }) {
   const snapshot = useAnalyticsSnapshot<Report>('/api/laska/route-sales', reportQuery, !report.data && report.isFetching && !accessDenied);
   const data = accessDenied ? undefined : report.data ?? snapshot;
   const rows = useMemo(() => data?.rows ?? [], [data]);
-  const agents = data?.agents ?? [];
+  const agents = data?.agents ?? filterQuery.data?.agents ?? [];
   const departments = [
     ...new Set(agents.flatMap(a => a.departments).filter(Boolean)),
   ].sort((a, b) => a.localeCompare(b, 'uk'));
@@ -333,7 +338,7 @@ export default function RouteSalesPage({ email }: { email: string }) {
       <RouteSalesFilters
         departments={selectDepartment ? departments : undefined}
         agents={selectAgent ? availableAgents : undefined}
-        groups={data?.groups ?? []}
+        groups={data?.groups ?? filterQuery.data?.groups ?? []}
         localities={localities}
         days={days.slice(0, 5)}
         department={department}

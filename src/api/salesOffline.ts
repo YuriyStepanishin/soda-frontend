@@ -17,7 +17,7 @@ const lastPruneAt = new Map<string, number>();
 const cacheCategory = (path: string) => path === '/api/sales/route-history' ? 'history' : path.startsWith('/api/laska/route-sales') ? 'analytics' : 'sales';
 const PRUNE_INTERVAL_MS = 15 * 60 * 1000;
 const statuses = new Map<string, ReadStatus>();
-const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history', '/api/laska/route-sales', '/api/laska/route-sales/groups', '/api/laska/route-sales/territory']);
+const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history', '/api/laska/route-sales', '/api/laska/route-sales/groups', '/api/laska/route-sales/territory', '/api/laska/route-sales/filters', '/api/laska/route-sales/territory/filters']);
 export const OFFLINE_STATUS_EVENT = 'soda:offline-sales-status';
 const emit = () => window.dispatchEvent(new Event(OFFLINE_STATUS_EVENT));
 export type HistorySyncStatus = { completed: number; total: number; running: boolean; savedAt: number };

@@ -190,6 +190,11 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const [selectedLocalities, setSelectedLocalities] = useState<ReadonlySet<string>>(() => new Set());
   const route = { seasonal };
   const scope = { department, route: routeCode, group, period };
+  const filterQuery = useQuery({
+    queryKey: ['laska-territory-filters', email],
+    queryFn: ({ signal }) => apiGet<{ agents: RouteAgent[]; groups: string[] }>(endpoint + '/filters', { authenticated: true, signal }),
+    staleTime: 5 * 60_000, gcTime: 60 * 60_000, networkMode: 'offlineFirst', retry: false,
+  });
   const forceRefresh = useRef(false);
   const report = useQuery({
     queryKey: ['laska-territory', email, scope],
@@ -233,7 +238,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
     else byLocality.set(store.locality, [store]);
   }
   const allRows = stores.flatMap(store => store.rows);
-  const routes = data?.routes ?? [];
+  const routes = data?.routes ?? filterQuery.data?.agents ?? [];
   const departments = [...new Set(routes.flatMap(entry => entry.departments).filter(Boolean))].sort(textOrder);
   const last = data?.lastWeek ?? 0;
   const bins = territoryBins(period, last);
@@ -247,7 +252,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
         departments={selectDepartment ? departments : undefined}
         agents={selectAgent ? routes.filter(entry => !department || entry.departments.includes(department)) : undefined}
         allAgents agentLabel="Маршрут" allAgentsLabel="Усі маршрути"
-        groups={data?.groups ?? []} localities={localities}
+        groups={data?.groups ?? filterQuery.data?.groups ?? []} localities={localities}
         department={department} agent={routeCode} group={group} search={search} seasonal={seasonal}
         trend={trend} selectedLocalities={selectedLocalities}
         trendHelp={{ growth: 'Продажі 2026 року вищі за 2025 рік', decline: 'Продажі 2026 року нижчі за 2025 рік' }}
