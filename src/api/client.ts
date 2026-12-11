@@ -87,6 +87,7 @@ export async function apiGet<T>(
     query?: Record<string, QueryValue>;
     authenticated?: boolean;
     signal?: AbortSignal;
+    forceRefresh?: boolean;
   }
 ): Promise<T> {
   const headers = new Headers();
@@ -114,7 +115,7 @@ export async function apiGet<T>(
   }
 
   if (options?.authenticated) {
-    return offlineSalesGet<T>(path, url, headers, options.signal, parseResponse<T>);
+    return offlineSalesGet<T>(path, url, headers, options.signal, parseResponse<T>, options.forceRefresh);
   }
   const response = await fetch(url, {
     method: 'GET',
