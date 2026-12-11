@@ -157,8 +157,8 @@ export default function App() {
   }, [activeDatabase]);
 
   useEffect(() => {
-    if (email && activeDatabase) return startBackgroundSalesSync();
-  }, [email, activeDatabase]);
+    if (email && activeDatabase && page !== 'territory-sales' && page !== 'route-sales') return startBackgroundSalesSync();
+  }, [email, activeDatabase, page === 'territory-sales' || page === 'route-sales']);
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(
     () => !email || !activeDatabase
