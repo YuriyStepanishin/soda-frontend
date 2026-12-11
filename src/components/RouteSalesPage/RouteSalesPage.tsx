@@ -100,6 +100,7 @@ export default function RouteSalesPage({ email }: { email: string }) {
     retry: false,
     staleTime: 5 * 60_000,
     gcTime: 60 * 60_000,
+    networkMode: 'offlineFirst',
   });
   const data = report.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
