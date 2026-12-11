@@ -22,7 +22,7 @@ export default function AnalyticsFreshness({ path, query, fetching, onRefresh }:
   const [status] = getSalesReadStatuses([path + '?' + params.toString()]);
   const date = status && new Date(status.savedAt).toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv' });
   return <div>
-    <small role="status">{fetching ? 'Оновлюємо дані…' : status ? (status.source === 'device' ? 'Кеш · ' : 'Отримано · ') + date : 'Час отримання невідомий'}</small>{' '}
+    <small role="status">{fetching ? (status ? 'Збережено · ' + date + ' · Оновлюємо…' : 'Оновлюємо дані…') : status ? (status.source === 'device' ? 'Кеш · ' : 'Отримано · ') + date : 'Час отримання невідомий'}</small>{' '}
     <button type="button" disabled={fetching} onClick={onRefresh}>Оновити</button>
   </div>;
 }
