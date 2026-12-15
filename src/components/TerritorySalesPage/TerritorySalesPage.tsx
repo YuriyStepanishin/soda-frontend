@@ -24,7 +24,11 @@ const weekLabel = (first: number, last: number) => first === last ? formatWeek(f
 const deltaClass = (delta: number) => delta > 0 ? styles.positive : delta < 0 ? styles.negative : undefined;
 
 type TerritoryReport = { lastWeek: number; rows: TerritoryRow[] };
-type TerritoryFilters = { routes: RouteAgent[]; groups: string[]; localities: string[] };
+type TerritoryFilters = {
+  routes: RouteAgent[];
+  groups: string[];
+  localityOptions: { name: string; route: string | null; department: string }[];
+};
 type Scope = { department: string; route: string; group: string; period: Period };
 type RouteSelection = { seasonal: boolean };
 type Selection = {
@@ -202,8 +206,8 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const [submitted, setSubmitted] = useState<(Selection & { request: number }) | null>(null);
   const reportScope = submitted?.scope ?? scope;
   const filters = useQuery({
-    queryKey: ['laska-territory-filters', email],
-    queryFn: ({ signal }) => apiGet<TerritoryFilters>(endpoint + '/filters', { authenticated: true, signal }),
+    queryKey: ['laska-territory-filters', email, 2],
+    queryFn: ({ signal }) => apiGet<TerritoryFilters>(endpoint + '/filters', { authenticated: true, signal, query: { revision: '2' } }),
     staleTime: 5 * 60_000,
     networkMode: 'offlineFirst',
     retry: false,
@@ -236,10 +240,13 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const snapshot = useAnalyticsSnapshot<TerritoryReport>(endpoint, reportScope, !!submitted && !report.data && report.isFetching && !accessDenied);
   const data = submitted && !accessDenied ? report.data ?? snapshot : undefined;
   const sourceRows = data?.rows;
-  const localities = useMemo(() => [...new Set([
-    ...(filters.data?.localities ?? []),
-    ...(sourceRows?.map(row => row.locality || 'Без населеного пункту') ?? []),
-  ])].sort(textOrder), [filters.data, sourceRows]);
+  const localities = useMemo(() => {
+    const matching = (filters.data?.localityOptions ?? []).filter(option =>
+      (!routeCode || option.route === routeCode) &&
+      (!department || option.department === department),
+    );
+    return [...new Set(matching.map(option => option.name))].sort(textOrder);
+  }, [filters.data, routeCode, department]);
   const stores = useMemo(() => {
     if (!sourceRows || !submitted) return [];
     const words = submitted.search.trim().toLocaleLowerCase('uk-UA').split(/\s+/);
@@ -271,7 +278,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const changeRoute = (value: string) => { setRouteCode(value); clearLocalities(); };
 
   return (
-    <section className={routeStyles.page} aria-label="Розвиток території">
+    <section className={routeStyles.page + ' ' + styles.page} aria-label="Розвиток території">
       <header className={routeStyles.header}><div><h2>Розвиток території</h2>{submitted && <AnalyticsFreshness path={endpoint} query={reportScope} fetching={report.isFetching} onRefresh={() => { forceRefresh.current = true; void report.refetch(); }} />}</div></header>
       {filters.isPending && <Loader inline label="Завантажуємо фільтри…" />}
       {filters.isError && (
@@ -310,10 +317,10 @@ export default function TerritorySalesPage({ email }: { email: string }) {
         </>}
       />}
       <div className={styles.controls}>
-        <div className={routeStyles.buttons} role="group" aria-label="Період">
+        <div className={routeStyles.buttons + ' ' + styles.controlGroup} role="group" aria-label="Період">
           {periods.map(({ value, label }) => <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>{label}</button>)}
         </div>
-        <div className={routeStyles.buttons} role="group" aria-label="Одиниця вимірювання">
+        <div className={routeStyles.buttons + ' ' + styles.controlGroup} role="group" aria-label="Одиниця вимірювання">
           {(['kg', 'uah'] as const).map(value => <button key={value} type="button" aria-pressed={metric === value} onClick={() => setMetric(value)}>{units[value]}</button>)}
         </div>
         <button className={styles.submit} type="button" onClick={formReport} disabled={!filters.data || report.isFetching}>
