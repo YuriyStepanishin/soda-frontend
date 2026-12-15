@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type PropsWithChildren } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, ApiError } from '../../api/client';
 import { useAnalyticsSnapshot } from '../../hooks/useAnalyticsSnapshot';
 import { getUserRole } from '../../config/userRoles';
@@ -8,7 +8,7 @@ import Loader from '../Loader/Loader';
 import RouteSalesFilters, { type RouteAgent, type RouteTrend } from '../RouteSalesPage/RouteSalesFilters';
 import routeStyles from '../RouteSalesPage/RouteSalesPage.module.css';
 import {
-  collectTerritoryStores, matchesActivity, sumTerritory, territoryBins, territoryYears,
+  collectTerritoryStores, matchesActivity, sumTerritory, territoryBins, territoryRouteOptions, territoryRouteOptionId, territoryYears,
   type ActivityTrend, type GroupRow, type Metric, type Period, type SalesBucket, type TerritoryRow, type Totals,
 } from './territorySales';
 import styles from './TerritorySalesPage.module.css';
@@ -187,9 +187,10 @@ const periods = [
 ] as const;
 
 export default function TerritorySalesPage({ email }: { email: string }) {
+  const queryClient = useQueryClient();
   const role = getUserRole(email);
-  const selectDepartment = role === 'admin' || role === 'manager';
-  const selectAgent = selectDepartment || role === 'supervisor';
+  const selectDepartment = role === 'admin' || role === 'manager' || role === 'supervisor';
+  const selectAgent = selectDepartment;
   const [department, setDepartment] = useState('');
   const [routeCode, setRouteCode] = useState('');
   const [group, setGroup] = useState('');
@@ -206,8 +207,8 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const [submitted, setSubmitted] = useState<(Selection & { request: number }) | null>(null);
   const reportScope = submitted?.scope ?? scope;
   const filters = useQuery({
-    queryKey: ['laska-territory-filters', email, 2],
-    queryFn: ({ signal }) => apiGet<TerritoryFilters>(endpoint + '/filters', { authenticated: true, signal, query: { revision: '2' } }),
+    queryKey: ['laska-territory-filters', email, 3],
+    queryFn: ({ signal }) => apiGet<TerritoryFilters>(endpoint + '/filters', { authenticated: true, signal, query: { revision: '3' }, forceRefresh: true }),
     staleTime: 5 * 60_000,
     networkMode: 'offlineFirst',
     retry: false,
@@ -271,11 +272,26 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const allRows = stores.flatMap(store => store.rows);
   const routes = filters.data?.routes ?? [];
   const departments = [...new Set(routes.flatMap(entry => entry.departments).filter(Boolean))].sort(textOrder);
+  const routeOptions = territoryRouteOptions(routes, department);
   const last = data?.lastWeek ?? 0;
   const bins = territoryBins(reportScope.period, last);
   const reportMetric = submitted?.metric ?? metric;
   const clearLocalities = () => setSelectedLocalities(new Set());
-  const changeRoute = (value: string) => { setRouteCode(value); clearLocalities(); };
+  // Switching scope invalidates the submitted selection, not just the form fields.
+  const clearSubmittedReport = () => {
+    if (submitted) {
+      void queryClient.cancelQueries({
+        queryKey: ['laska-territory', email, submitted.scope, submitted.request],
+        exact: true,
+      });
+    }
+    setSubmitted(null);
+  };
+  const changeRoute = (value: string) => {
+    setRouteCode(value);
+    clearLocalities();
+    clearSubmittedReport();
+  };
 
   return (
     <section className={routeStyles.page + ' ' + styles.page} aria-label="Розвиток території">
@@ -288,14 +304,18 @@ export default function TerritorySalesPage({ email }: { email: string }) {
       )}
       {filters.data && <RouteSalesFilters
         departments={selectDepartment ? departments : undefined}
-        agents={selectAgent ? routes.filter(entry => !department || entry.departments.includes(department)) : undefined}
+        agents={selectAgent ? routeOptions : undefined}
         allAgents agentLabel="Маршрут" allAgentsLabel="Усі маршрути"
         groups={filters.data.groups} localities={localities}
-        department={department} agent={routeCode} group={group} search={search} seasonal={seasonal}
+        department={department} agent={routeCode ? territoryRouteOptionId(routeCode, department) : ''} group={group} search={search} seasonal={seasonal}
         trend={trend} selectedLocalities={selectedLocalities}
         trendHelp={{ growth: 'Продажі 2026 року вищі за 2025 рік', decline: 'Продажі 2026 року нижчі за 2025 рік' }}
         onDepartment={value => { setDepartment(value); changeRoute(''); }}
-        onAgent={changeRoute} onGroup={setGroup} onSearch={setSearch} onSeasonal={setSeasonal} onTrend={setTrend}
+        onAgent={value => {
+          const option = routeOptions.find(entry => entry.id === value);
+          if (option) setDepartment(option.department);
+          changeRoute(option?.route ?? '');
+        }} onGroup={value => { setGroup(value); clearSubmittedReport(); }} onSearch={setSearch} onSeasonal={setSeasonal} onTrend={setTrend}
         onLocality={(name, checked) => setSelectedLocalities(previous => {
           const next = new Set(previous);
           if (checked) next.add(name);
@@ -318,7 +338,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
       />}
       <div className={styles.controls}>
         <div className={routeStyles.buttons + ' ' + styles.controlGroup} role="group" aria-label="Період">
-          {periods.map(({ value, label }) => <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>{label}</button>)}
+          {periods.map(({ value, label }) => <button key={value} type="button" aria-pressed={period === value} onClick={() => { setPeriod(value); clearSubmittedReport(); }}>{label}</button>)}
         </div>
         <div className={routeStyles.buttons + ' ' + styles.controlGroup} role="group" aria-label="Одиниця вимірювання">
           {(['kg', 'uah'] as const).map(value => <button key={value} type="button" aria-pressed={metric === value} onClick={() => setMetric(value)}>{units[value]}</button>)}
@@ -328,7 +348,10 @@ export default function TerritorySalesPage({ email }: { email: string }) {
         </button>
         {!!bins.length && !!data && <small>{weekLabel(bins[0][0], last)} · завершені тижні</small>}
       </div>
-      {submitted && report.isFetching && !data && <Loader inline label="Завантажуємо розвиток території…" />}
+      {!submitted && !!filters.data && <p role="status">Натисніть «Сформувати», щоб завантажити звіт за вибраними фільтрами.</p>}
+      {submitted && report.isFetching && (
+        <Loader inline label={data ? 'Оновлюємо звіт… Поки показано збережені дані.' : 'Завантажуємо розвиток території…'} />
+      )}
       {report.isError && (
         <p role="alert">
           {report.error instanceof ApiError && report.error.status === 404 ? (import.meta.env.DEV ? 'Локальний звіт недоступний. Перевірте, чи запущено локальний бекенд SODA з маршрутом звіту та чи вказано його адресу у VITE_API_URL.' : 'Звіт ще недоступний на сервері.') : report.error.message}

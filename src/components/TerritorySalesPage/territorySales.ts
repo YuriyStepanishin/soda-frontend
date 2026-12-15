@@ -64,3 +64,28 @@ export function matchesActivity(totals: readonly Totals[], trend: ActivityTrend)
   const previous = (totals[1]?.activeStores ?? 0) > 0;
   return trend === 'new' ? current && !previous : !current && previous;
 }
+
+type TerritoryRouteOption = { id: string; name: string; departments: readonly string[] };
+
+export const territoryRouteOptionId = (route: string, department: string) =>
+  JSON.stringify([route, department]);
+
+const departmentLabels: Record<string, string> = {
+  'Областний відділ': 'Обласний',
+  'Шепетіівка філія': 'Шепетівка',
+  "Кам'янець-Подільський філія": 'Кам’янець-Подільський',
+  'Чемирівці філія': 'Чемирівці',
+};
+
+export function territoryRouteOptions(routes: readonly TerritoryRouteOption[], selectedDepartment: string) {
+  return routes.flatMap(route =>
+    [...new Set(route.departments)].filter(department => department
+      && (!selectedDepartment || selectedDepartment === department)).map(department => ({
+        id: territoryRouteOptionId(route.id, department),
+        route: route.id,
+        department,
+        departments: [department],
+        name: `${route.name} (${departmentLabels[department] ?? department})`,
+      })),
+  );
+}
