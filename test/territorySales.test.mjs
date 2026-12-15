@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  collectTerritoryStores, sumTerritory, territoryBins,
+  collectTerritoryStores, sumTerritory, territoryBins, territoryRouteOptions,
 } from '../src/components/TerritorySalesPage/territorySales.ts';
 
 const row = {
@@ -35,4 +35,14 @@ test('comparison periods use completed ISO weeks and never cross into the prior 
   assert.deepEqual(territoryBins('4', 2), [[1, 1], [2, 2]]);
   assert.deepEqual(territoryBins('ytd', 3), [[1, 3]]);
   assert.deepEqual(territoryBins('13', 0), []);
+});
+
+test('equal route numbers are distinct choices labeled with the owning department', () => {
+  const departments = ['Областний відділ', "Кам'янець-Подільський філія"];
+  const routes = [{ id: 'ПТТ-04', name: 'ПТТ-04', departments }];
+  const options = territoryRouteOptions(routes, '');
+  assert.deepEqual(options.map(option => option.name),
+    ['ПТТ-04 (Обласний)', 'ПТТ-04 (Кам’янець-Подільський)']);
+  assert.notEqual(options[0].id, options[1].id);
+  assert.deepEqual(territoryRouteOptions(routes, departments[1]), [options[1]]);
 });
