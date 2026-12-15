@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type PropsWithChildren } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { apiGet, ApiError } from '../../api/client';
 import { useAnalyticsSnapshot } from '../../hooks/useAnalyticsSnapshot';
 import { getUserRole } from '../../config/userRoles';
@@ -23,9 +23,19 @@ const formatWeek = (week: number) => 'W' + String(week).padStart(2, '0');
 const weekLabel = (first: number, last: number) => first === last ? formatWeek(first) : formatWeek(first) + '–' + formatWeek(last);
 const deltaClass = (delta: number) => delta > 0 ? styles.positive : delta < 0 ? styles.negative : undefined;
 
-type TerritoryReport = { routes: RouteAgent[]; groups: string[]; lastWeek: number; rows: TerritoryRow[] };
+type TerritoryReport = { lastWeek: number; rows: TerritoryRow[] };
+type TerritoryFilters = { routes: RouteAgent[]; groups: string[]; localities: string[] };
 type Scope = { department: string; route: string; group: string; period: Period };
 type RouteSelection = { seasonal: boolean };
+type Selection = {
+  scope: Scope;
+  metric: Metric;
+  search: string;
+  seasonal: boolean;
+  trend: RouteTrend;
+  activityTrend: ActivityTrend;
+  localities: ReadonlySet<string>;
+};
 
 function matchesRoute(row: SalesBucket, { seasonal }: RouteSelection) {
   return seasonal || !row.seasonal;
@@ -188,44 +198,63 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const [showAkb, setShowAkb] = useState(true);
   const [showChart, setShowChart] = useState(true);
   const [selectedLocalities, setSelectedLocalities] = useState<ReadonlySet<string>>(() => new Set());
-  const route = { seasonal };
   const scope = { department, route: routeCode, group, period };
-  const forceRefresh = useRef(false);
-  const report = useQuery({
-    queryKey: ['laska-territory', email, scope],
-    queryFn: ({ signal }) => {
-      const force = forceRefresh.current;
-      forceRefresh.current = false;
-      return apiGet<TerritoryReport>(endpoint, { authenticated: true, signal, query: scope, forceRefresh: force });
-    },
+  const [submitted, setSubmitted] = useState<(Selection & { request: number }) | null>(null);
+  const reportScope = submitted?.scope ?? scope;
+  const filters = useQuery({
+    queryKey: ['laska-territory-filters', email],
+    queryFn: ({ signal }) => apiGet<TerritoryFilters>(endpoint + '/filters', { authenticated: true, signal }),
     staleTime: 5 * 60_000,
-    gcTime: 60 * 60_000,
     networkMode: 'offlineFirst',
-    placeholderData: keepPreviousData,
     retry: false,
   });
 
+  const forceRefresh = useRef(false);
+  const report = useQuery({
+    queryKey: ['laska-territory', email, reportScope, submitted?.request],
+    queryFn: ({ signal }) => {
+      const force = forceRefresh.current;
+      forceRefresh.current = false;
+      return apiGet<TerritoryReport>(endpoint, { authenticated: true, signal, query: reportScope, forceRefresh: force });
+    },
+    enabled: submitted !== null,
+    gcTime: 0,
+    networkMode: 'offlineFirst',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+
+  function formReport() {
+    setSubmitted(previous => ({
+      scope, metric, search, seasonal, trend, activityTrend, localities: selectedLocalities,
+      request: (previous?.request ?? 0) + 1,
+    }));
+  }
+
   const accessDenied = report.error instanceof ApiError && [401, 403].includes(report.error.status);
-  const exactData = report.isPlaceholderData ? undefined : report.data;
-  const snapshot = useAnalyticsSnapshot<TerritoryReport>(endpoint, scope, !exactData && report.isFetching && !accessDenied);
-  const data = accessDenied ? undefined : exactData ?? snapshot;
+  const snapshot = useAnalyticsSnapshot<TerritoryReport>(endpoint, reportScope, !!submitted && !report.data && report.isFetching && !accessDenied);
+  const data = submitted && !accessDenied ? report.data ?? snapshot : undefined;
   const sourceRows = data?.rows;
-  const localities = useMemo(() => [...new Set(sourceRows?.map(row => row.locality || 'Без населеного пункту'))].sort(textOrder), [sourceRows]);
+  const localities = useMemo(() => [...new Set([
+    ...(filters.data?.localities ?? []),
+    ...(sourceRows?.map(row => row.locality || 'Без населеного пункту') ?? []),
+  ])].sort(textOrder), [filters.data, sourceRows]);
   const stores = useMemo(() => {
-    if (!sourceRows) return [];
-    const words = search.trim().toLocaleLowerCase('uk-UA').split(/\s+/);
-    const filteredStores = collectTerritoryStores(sourceRows.filter(row => matchesRoute(row, { seasonal })));
+    if (!sourceRows || !submitted) return [];
+    const words = submitted.search.trim().toLocaleLowerCase('uk-UA').split(/\s+/);
+    const filteredStores = collectTerritoryStores(sourceRows.filter(row => matchesRoute(row, submitted)));
     return filteredStores.filter(store => {
-      if (selectedLocalities.size && !selectedLocalities.has(store.locality)) return false;
+      if (submitted.localities.size && !submitted.localities.has(store.locality)) return false;
       const label = [store.name, store.code, store.locality].join(' ').toLocaleLowerCase('uk-UA');
       if (!words.every(word => label.includes(word))) return false;
-      const totals = sumTerritory(store.rows, metric);
-      if (!matchesActivity(totals, activityTrend)) return false;
-      if (!trend) return true;
+      const totals = sumTerritory(store.rows, submitted.metric);
+      if (!matchesActivity(totals, submitted.activityTrend)) return false;
+      if (!submitted.trend) return true;
       const [current, previous] = totals;
-      return trend === 'growth' ? current.value > previous.value : current.value < previous.value;
+      return submitted.trend === 'growth' ? current.value > previous.value : current.value < previous.value;
     }).sort((a, b) => textOrder(a.name, b.name));
-  }, [sourceRows, search, selectedLocalities, seasonal, trend, metric, activityTrend]);
+  }, [sourceRows, submitted]);
   const byLocality = new Map<string, typeof stores>();
   for (const store of stores) {
     const existing = byLocality.get(store.locality);
@@ -233,21 +262,28 @@ export default function TerritorySalesPage({ email }: { email: string }) {
     else byLocality.set(store.locality, [store]);
   }
   const allRows = stores.flatMap(store => store.rows);
-  const routes = data?.routes ?? [];
+  const routes = filters.data?.routes ?? [];
   const departments = [...new Set(routes.flatMap(entry => entry.departments).filter(Boolean))].sort(textOrder);
   const last = data?.lastWeek ?? 0;
-  const bins = territoryBins(period, last);
+  const bins = territoryBins(reportScope.period, last);
+  const reportMetric = submitted?.metric ?? metric;
   const clearLocalities = () => setSelectedLocalities(new Set());
   const changeRoute = (value: string) => { setRouteCode(value); clearLocalities(); };
 
   return (
     <section className={routeStyles.page} aria-label="Розвиток території">
-      <header className={routeStyles.header}><div><h2>Розвиток території</h2><AnalyticsFreshness path={endpoint} query={scope} fetching={report.isFetching} onRefresh={() => { forceRefresh.current = true; void report.refetch(); }} /></div></header>
-      <RouteSalesFilters
+      <header className={routeStyles.header}><div><h2>Розвиток території</h2>{submitted && <AnalyticsFreshness path={endpoint} query={reportScope} fetching={report.isFetching} onRefresh={() => { forceRefresh.current = true; void report.refetch(); }} />}</div></header>
+      {filters.isPending && <Loader inline label="Завантажуємо фільтри…" />}
+      {filters.isError && (
+        <p role="alert">Не вдалося завантажити фільтри.{' '}
+          <button type="button" onClick={() => void filters.refetch()}>Повторити</button>
+        </p>
+      )}
+      {filters.data && <RouteSalesFilters
         departments={selectDepartment ? departments : undefined}
         agents={selectAgent ? routes.filter(entry => !department || entry.departments.includes(department)) : undefined}
         allAgents agentLabel="Маршрут" allAgentsLabel="Усі маршрути"
-        groups={data?.groups ?? []} localities={localities}
+        groups={filters.data.groups} localities={localities}
         department={department} agent={routeCode} group={group} search={search} seasonal={seasonal}
         trend={trend} selectedLocalities={selectedLocalities}
         trendHelp={{ growth: 'Продажі 2026 року вищі за 2025 рік', decline: 'Продажі 2026 року нижчі за 2025 рік' }}
@@ -272,7 +308,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
           <label><input type="checkbox" role="switch" checked={showAkb} onChange={event => setShowAkb(event.target.checked)} />Показати АКБ</label>
           <label><input type="checkbox" role="switch" checked={showChart} onChange={event => setShowChart(event.target.checked)} />Показати графік</label>
         </>}
-      />
+      />}
       <div className={styles.controls}>
         <div className={routeStyles.buttons} role="group" aria-label="Період">
           {periods.map(({ value, label }) => <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>{label}</button>)}
@@ -280,9 +316,12 @@ export default function TerritorySalesPage({ email }: { email: string }) {
         <div className={routeStyles.buttons} role="group" aria-label="Одиниця вимірювання">
           {(['kg', 'uah'] as const).map(value => <button key={value} type="button" aria-pressed={metric === value} onClick={() => setMetric(value)}>{units[value]}</button>)}
         </div>
+        <button className={styles.submit} type="button" onClick={formReport} disabled={!filters.data || report.isFetching}>
+          Сформувати
+        </button>
         {!!bins.length && !!data && <small>{weekLabel(bins[0][0], last)} · завершені тижні</small>}
       </div>
-      {(report.isPending || report.isPlaceholderData) && !data && <Loader inline label="Завантажуємо розвиток території…" />}
+      {submitted && report.isFetching && !data && <Loader inline label="Завантажуємо розвиток території…" />}
       {report.isError && (
         <p role="alert">
           {report.error instanceof ApiError && report.error.status === 404 ? (import.meta.env.DEV ? 'Локальний звіт недоступний. Перевірте, чи запущено локальний бекенд SODA з маршрутом звіту та чи вказано його адресу у VITE_API_URL.' : 'Звіт ще недоступний на сервері.') : report.error.message}
@@ -290,15 +329,15 @@ export default function TerritorySalesPage({ email }: { email: string }) {
         </p>
       )}
       {sourceRows && !stores.length && <p role="status">Торгових точок із продажами за вибраними фільтрами немає.</p>}
-      {!!stores.length && (
+      {submitted && !!stores.length && (
         <>
-          <Branch label="Уся територія" subtitle={stores.length + ' ТТ · ' + byLocality.size + ' нас. пунктів'} totals={sumTerritory(allRows, metric)} metric={metric} showAkb={showAkb}>
-            {showChart && <TerritoryChart key={period} rows={allRows} period={period} last={last} metric={metric} />}
+          <Branch label="Уся територія" subtitle={stores.length + ' ТТ · ' + byLocality.size + ' нас. пунктів'} totals={sumTerritory(allRows, reportMetric)} metric={reportMetric} showAkb={showAkb}>
+            {showChart && <TerritoryChart key={reportScope.period} rows={allRows} period={reportScope.period} last={last} metric={reportMetric} />}
             {[...byLocality].sort(([a], [b]) => textOrder(a, b)).map(([locality, outlets]) => (
-              <Branch key={locality} label={locality} subtitle={outlets.length + ' ТТ'} totals={sumTerritory(outlets.flatMap(store => store.rows), metric)} metric={metric} showAkb={showAkb}>
+              <Branch key={locality} label={locality} subtitle={outlets.length + ' ТТ'} totals={sumTerritory(outlets.flatMap(store => store.rows), reportMetric)} metric={reportMetric} showAkb={showAkb}>
                 {outlets.map(store => (
-                  <Branch key={store.code} label={store.name} subtitle={store.code} totals={sumTerritory(store.rows, metric)} metric={metric}>
-                    <StoreGroups email={email} scope={scope} store={store.code} route={route} metric={metric} />
+                  <Branch key={store.code} label={store.name} subtitle={store.code} totals={sumTerritory(store.rows, reportMetric)} metric={reportMetric}>
+                    <StoreGroups email={email} scope={reportScope} store={store.code} route={submitted} metric={reportMetric} />
                   </Branch>
                 ))}
               </Branch>

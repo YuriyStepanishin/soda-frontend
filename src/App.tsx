@@ -225,12 +225,6 @@ export default function App() {
           queryFn: ({ signal }) => apiGet('/api/laska/route-sales', { authenticated: true, signal, query: { metric: 'uah' } }),
           staleTime: 5 * 60_000, gcTime: 60 * 60_000, retry: false,
         });
-        if (!current()) return;
-        await queryClient.prefetchQuery({
-          queryKey: ['laska-territory', email, { department: '', route: '', group: '', period: '13' }],
-          queryFn: ({ signal }) => apiGet('/api/laska/route-sales/territory', { authenticated: true, signal, query: { period: '13' } }),
-          staleTime: 5 * 60_000, gcTime: 60 * 60_000, retry: false,
-        });
       })();
     }, 2000);
     return () => { stopped = true; window.clearTimeout(timer); };

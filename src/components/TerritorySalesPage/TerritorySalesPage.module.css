@@ -6,6 +6,18 @@
   color: var(--soda-muted);
 }
 
+.submit {
+  background: var(--soda-accent);
+  color: var(--soda-on-accent);
+  border-color: var(--soda-accent);
+  font-weight: 600;
+}
+
+.submit:disabled {
+  opacity: .6;
+  cursor: default;
+}
+
 .branch {
   min-width: 0;
   border: 1px solid var(--soda-border);
