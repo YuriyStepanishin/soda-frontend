@@ -1,10 +1,7 @@
 .main{width:100%;max-width:1200px;margin:0 auto;padding:clamp(12px,2vw,28px);color:var(--soda-text);box-sizing:border-box}
 .header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:22px}
 .header h1{font-size:clamp(20px,2.5vw,28px);margin:0;line-height:1.3}
-.tabs,.tools,.actions,.pager{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.tabs{margin:0 0 20px;border-bottom:1px solid var(--soda-border);padding-bottom:12px}
-.tabs button{display:inline-flex;align-items:center;gap:6px}
-.tabs svg{flex:none;width:18px;height:18px}
+.tools,.actions,.pager{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .tools{justify-content:space-between;margin-bottom:16px}
 .tools input{flex:1;min-width:180px}
 .main .seasonalToggle{display:flex;align-items:center;gap:9px;width:fit-content;min-height:44px;margin:0 0 12px;font-weight:600;cursor:pointer}
@@ -18,8 +15,6 @@
 .main button{cursor:pointer;transition:background .15s ease,border-color .15s ease}
 .main button:hover:not(:disabled){background:var(--soda-control);border-color:var(--soda-accent)}
 .main button:disabled{opacity:.55;cursor:not-allowed}
-.tabs button[aria-pressed=true]{background:var(--soda-accent);color:var(--soda-on-accent);border-color:var(--soda-accent);font-weight:700}
-.tabs button[aria-pressed=true]:hover{background:var(--soda-accent)}
 .tools button,.dialog .actions button:last-child{background:var(--soda-accent);color:var(--soda-on-accent);border-color:var(--soda-accent);font-weight:700}
 .tools button:hover:not(:disabled),.dialog .actions button:last-child:hover:not(:disabled){filter:brightness(.95);background:var(--soda-accent)}
 .main .danger{color:#d34b4b;border-color:currentColor}
@@ -39,20 +34,12 @@
 .dialog select{width:100%;min-width:0;min-height:44px;box-sizing:border-box;padding:10px 14px;border:1px solid var(--soda-border);border-radius:10px;background:var(--soda-surface);color:var(--soda-text);font:inherit;font-weight:400}
 .dialog select:focus-visible{outline:2px solid var(--soda-accent);outline-offset:2px}
 .dialog .actions{justify-content:flex-end;margin-top:22px}
-@media(max-width:650px){.main{padding:14px 10px}.header{gap:10px}.header h1{font-size:20px}.tabs button{flex:1}.tools{flex-direction:column;align-items:stretch}.tools input{min-width:0}.item{align-items:stretch;flex-direction:column;padding:14px}.item .actions{display:grid;grid-template-columns:1fr 1fr}.item .actions button{min-width:0;padding:10px 6px}.dialog{max-height:calc(100dvh - 24px)}.dialog .actions{display:grid;grid-template-columns:1fr 1fr}.pager{gap:8px}}
+@media(max-width:650px){.main{padding:14px 10px}.header{gap:10px}.header h1{font-size:20px}.tools{flex-direction:column;align-items:stretch}.tools input{min-width:0}.item{align-items:stretch;flex-direction:column;padding:14px}.item .actions{display:grid;grid-template-columns:1fr 1fr}.item .actions button{min-width:0;padding:10px 6px}.dialog{max-height:calc(100dvh - 24px)}.dialog .actions{display:grid;grid-template-columns:1fr 1fr}.pager{gap:8px}}
 @media(prefers-reduced-motion:reduce){.main button{transition:none}}
 
 .filterBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px}.filterPanel{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;padding:16px;margin-bottom:16px;background:var(--soda-surface);border:1px solid var(--soda-border);border-radius:14px}.filterPanel label{display:grid;gap:7px;font-size:14px;font-weight:600}.filterPanel select,.filterPanel input{width:100%;min-width:0;min-height:44px;padding:10px;border:1px solid var(--soda-border);border-radius:10px;background:var(--soda-surface);color:var(--soda-text);font:inherit;box-sizing:border-box}@media(max-width:650px){.filterBar button{flex:1}.filterPanel{grid-template-columns:1fr;padding:12px}}
 
 .dayField{border:1px solid var(--soda-border,#888);border-radius:12px;padding:12px;margin:10px 0}.dayField legend{font-weight:600;padding:0 6px}.dayChoices{display:flex;flex-wrap:wrap;gap:8px}.dayChoices label{display:flex;align-items:center;gap:6px;cursor:pointer;padding:8px 10px;border:1px solid var(--soda-border,#888);border-radius:10px}.dayChoices input[type=checkbox]{width:20px;min-height:20px;accent-color:var(--soda-accent,#3684d9);padding:0;margin:0}
 
-/* Compact, fully visible dictionary navigation on phones and tablets */
-.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.tabs button{min-width:0;min-height:44px;padding:10px 5px;font-size:clamp(11px,2.8vw,15px);line-height:1.25;white-space:normal;overflow-wrap:anywhere;text-align:center}
 .item small{font-size:13px;overflow-wrap:anywhere}
-@media(max-width:650px){.tabs{gap:6px}.tabs button{padding:9px 3px;font-size:clamp(10px,2.75vw,13px)}.item small{font-size:12px;line-height:1.55}}
-
-/* Fit tab titles on one line, never wrap or clip */
-.tabs button{white-space:nowrap;overflow-wrap:normal;word-break:normal;font-size:clamp(9px,2.45vw,14px);padding-inline:2px}
-@media(max-width:650px){.tabs button{font-size:clamp(9px,2.35vw,12px);padding-inline:1px}}
-@media screen and (min-width: 1024px) { .tabs { display: none; } }
+@media(max-width:650px){.item small{font-size:12px;line-height:1.55}}

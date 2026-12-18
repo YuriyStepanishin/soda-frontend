@@ -4,7 +4,6 @@ import { API_BASE_URL, AUTH_TOKEN_KEY } from '../../api/config';
 import { queryKeys } from '../../api/queryKeys';
 import { readSalesSettings, saveSalesSettings, salesOfflineScope } from '../../api/salesOffline';
 import EquipmentPage from '../EquipmentPage/EquipmentPage';
-import SectionIcon from '../AppShell/SectionIcon';
 import AppDialog from '../Navigation/AppDialog';
 import PriceDirectory, { type PriceSnapshot } from './PriceDirectory';
 import { getUserRole } from '../../config/userRoles';
@@ -49,24 +48,15 @@ function loadPrice(signal: AbortSignal) {
 }
 
 export default function Dictionaries({
-  email, canEdit, kind, onSelect,
+  email, canEdit, kind,
 }: {
   email: string;
   canEdit: boolean;
   kind: DictionarySection;
-  onSelect: (kind: DictionarySection) => void;
 }) {
   return (
     <section className={styles.main}>
       <header className={styles.header}><h1>{dictionarySections.find(section => section.id === kind)?.label}</h1></header>
-      <nav className={styles.tabs} aria-label="Довідники ЛАСКА">
-        {dictionarySections.map(section => (
-          <button type="button" key={section.id} aria-pressed={kind === section.id} onClick={() => onSelect(section.id)}>
-            <SectionIcon id={`dictionary-${section.id}`} />
-            {section.label}
-          </button>
-        ))}
-      </nav>
       {kind === 'equipment' && <EquipmentPage email={email} />}
       {kind === 'price' && <PriceDirectory loadPrice={loadPrice} />}
       {(kind === 'products' || kind === 'routes') && <DictionaryEditor key={kind} kind={kind} canEdit={canEdit} showAgentFilter={getUserRole(email) !== 'agent'} />}

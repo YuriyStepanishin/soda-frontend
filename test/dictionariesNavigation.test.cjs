@@ -17,3 +17,13 @@ test('home and general menu use the same dictionary landing instead of opening p
   assert.match(shell, /const openSection = [\s\S]*?showSectionLanding\(label\);/);
   assert.match(shell, /const landingItems = items\.filter\(item => item\.group === sectionLanding\)/);
 });
+
+test('a selected dictionary opens its content with no second menu', () => {
+  const app = readSource('App.tsx');
+  const editor = readSource('components/DictionaryEditor/DictionaryEditor.tsx');
+  assert.doesNotMatch(app, /onSelect=\{setDictionarySection\}/);
+  assert.doesNotMatch(editor, /styles\.tabs|aria-label="Довідники ЛАСКА"/);
+  assert.match(editor, /kind === 'equipment' && <EquipmentPage/);
+  assert.match(editor, /kind === 'price' && <PriceDirectory/);
+  assert.match(editor, /kind === 'products' \|\| kind === 'routes'\) && <DictionaryEditor/);
+});
