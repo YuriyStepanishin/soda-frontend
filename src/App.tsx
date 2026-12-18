@@ -639,10 +639,11 @@ export default function App() {
                 runProtectedAction(() => setPage('sales'), 'sales')
               }
               onOpenDictionaries={() =>
-                runProtectedAction(() => {
-                  setDictionarySection('products');
-                  setPage('dictionaries');
-                })
+                runProtectedAction(() =>
+                  window.dispatchEvent(
+                    new CustomEvent('soda:open-section', { detail: 'Довідники' })
+                  )
+                )
               }
               canOpenDictionaries={canOpenDictionaries}
               onOpenMotivation={() =>
