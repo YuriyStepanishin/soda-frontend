@@ -387,7 +387,6 @@ export default function App() {
             email={email}
             canEdit={canEditDictionaries}
             kind={dictionarySection}
-            onSelect={setDictionarySection}
           />
         </Suspense>
       );
