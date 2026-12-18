@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import DateTime from '../DateTime/DateTime';
 import ThemeSwitcher from './ThemeSwitcher';
 import SectionIcon from './SectionIcon';
@@ -162,15 +162,17 @@ export default function AppShell({
     NavigationItem['group'] | null
   >();
   const [sectionLanding, setSectionLanding] = useState<string | null>(null);
+  const showSectionLanding = useCallback((label: string) => {
+    setExpandedSection(undefined);
+    setSectionLanding(label);
+    setMenuOpen(false);
+  }, []);
   useEffect(() => {
-    const fromHome = (event: Event) => {
-      setExpandedSection(undefined);
-      setSectionLanding((event as CustomEvent<string>).detail);
-      setMenuOpen(false);
-    };
+    const fromHome = (event: Event) =>
+      showSectionLanding((event as CustomEvent<string>).detail);
     window.addEventListener('soda:open-section', fromHome);
     return () => window.removeEventListener('soda:open-section', fromHome);
-  }, []);
+  }, [showSectionLanding]);
   const back = useNavigationBack();
   useEffect(() => {
     setSectionLanding(null);
@@ -199,8 +201,7 @@ export default function AppShell({
       navigate(entries[0]);
       return;
     }
-    setMenuOpen(false);
-    setSectionLanding(label);
+    showSectionLanding(label);
   };
   const goHome = () => {
     setExpandedSection(undefined);
