@@ -316,11 +316,12 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
   </>;
 }
 
-type OutsideRow = { store_code: string; store_name: string; agent_name: string; route_code: string | null; last_sale: string };
+type OutsideRow = { pending?: boolean; store_code: string; store_name: string; agent_name: string; route_code: string | null; last_sale: string };
 const outsideUrl = '/api/admin/dictionaries/routes/outside';
 
 function OutsideRoutes({ canEdit, onBack }: { canEdit: boolean; onBack: () => void }) {
   const [rows, setRows] = useState<OutsideRow[]>([]);
+  const [roster, setRoster] = useState<string[]>([]);
   const [agent, setAgent] = useState('');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<OutsideRow | null>(null);
@@ -332,8 +333,8 @@ function OutsideRoutes({ canEdit, onBack }: { canEdit: boolean; onBack: () => vo
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError(''); setNotice('');
-    void request<{ rows: OutsideRow[] }>(outsideUrl, 'GET', undefined, controller.signal)
-      .then(result => { if (!controller.signal.aborted) { setRows(result.rows); setAgent(''); } })
+    void request<{ rows: OutsideRow[]; agents?: string[] }>(outsideUrl, 'GET', undefined, controller.signal)
+      .then(result => { if (!controller.signal.aborted) { setRows(result.rows); setRoster(result.agents ?? []); setAgent(''); } })
       .catch(() => { if (!controller.signal.aborted) { setRows([]); setError('Не вдалося звірити продажі. Натисніть «Оновити».'); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -344,11 +345,11 @@ function OutsideRoutes({ canEdit, onBack }: { canEdit: boolean; onBack: () => vo
     try {
       await request(outsideUrl + '/add', 'POST', { store_code: selected.store_code, agent_name: selected.agent_name });
       setRows(prev => prev.filter(row => row.store_code !== selected.store_code));
-      setNotice('Додано «' + selected.store_name + '». День та сезонність можна вказати в «Маршрутах».');
+      setNotice((selected.pending ? 'Підтверджено «' : 'Додано «') + selected.store_name + '». День та сезонність можна вказати в «Маршрутах».');
     } catch (e) { setError(e instanceof Error ? e.message : 'Не вдалося додати ТТ.'); }
     finally { setSaving(false); setSelected(null); }
   };
-  const agents = [...new Set(rows.map(r => r.agent_name))].sort((a,b) => a.localeCompare(b,'uk'));
+  const agents = [...new Set([...roster, ...rows.map(r => r.agent_name)])].sort((a,b) => a.localeCompare(b,'uk'));
   const visible = rows.filter(r => (!agent || r.agent_name === agent) &&
     [r.store_name,r.store_code,r.agent_name,r.route_code].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   return <>
@@ -357,28 +358,29 @@ function OutsideRoutes({ canEdit, onBack }: { canEdit: boolean; onBack: () => vo
       <button type="button" disabled={loading || saving} onClick={() => setRefresh(n => n + 1)}>Оновити</button>
     </div>
     <h1>Торгові точки поза маршрутом</h1>
-    <p>Продажі за останні 10 тижнів · код ТТ відсутній у довіднику</p>
+    <p>Продажі за останні 10 тижнів · нові ТТ та раніше додані автоматично без підтвердження</p>
     <div className={styles.tools}><input aria-label="Пошук ТТ" placeholder="Назва, код ТТ або ПТТ" value={search} onChange={e => setSearch(e.target.value)} /></div>
     <div className={styles.filterPanel}><label>Торговий представник
       <select value={agent} onChange={e => setAgent(e.target.value)}>
         <option value="">Усі доступні</option>
-        {agents.map(name => <option key={name}>{name}</option>)}
+        {agents.map(name => <option key={name} value={name}>{name} ({rows.filter(r => r.agent_name === name).length})</option>)}
       </select>
     </label></div>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {loading ? <p>Звіряємо продажі…</p> : <>
-      {!error && <p>{!rows.length ? 'Усі знайдені ТТ вже є в довіднику.' : 'Знайдено: ' + visible.length}</p>}
+      {!error && <p>{!visible.length ? 'За вибраними умовами немає ТТ для опрацювання.' : 'Знайдено: ' + visible.length}</p>}
       <div className={styles.list}>{visible.map(row => <article key={row.store_code} className={styles.item}>
         <div><strong>{row.store_name}</strong>
           <small>{[row.agent_name, row.route_code, row.store_code].filter(Boolean).join(' · ')}</small>
+          <small>{row.pending ? 'Автоматично додано · очікує підтвердження' : 'Нова ТТ'}</small>
           <small>Останній продаж {row.last_sale.split('-').reverse().join('.')}</small>
         </div>
-        {canEdit && <div className={styles.actions}><button type="button" onClick={() => setSelected(row)}>Додати в маршрут</button></div>}
+        {canEdit && <div className={styles.actions}><button type="button" onClick={() => setSelected(row)}>{row.pending ? 'Підтвердити' : 'Додати в маршрут'}</button></div>}
       </article>)}</div>
     </>}
-    {selected && canEdit && <AppDialog title="Додати ТТ в маршрут?"
+    {selected && canEdit && <AppDialog title={selected.pending ? 'Підтвердити наявну ТТ?' : 'Додати ТТ в маршрут?'}
       message={selected.store_name + ' · ' + selected.agent_name + '. День візиту не задано, сезонність вимкнено.'}
-      confirmLabel="Додати" busy={saving} onClose={() => setSelected(null)} onConfirm={() => void add()} />}
+      confirmLabel={selected.pending ? 'Підтвердити' : 'Додати'} busy={saving} onClose={() => setSelected(null)} onConfirm={() => void add()} />}
   </>;
 }
