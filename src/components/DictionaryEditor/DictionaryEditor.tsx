@@ -66,6 +66,7 @@ export default function Dictionaries({
 
 function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canEdit: boolean; showAgentFilter: boolean }) {
   const queryClient = useQueryClient();
+  const [outside, setOutside] = useState(false);
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [options, setOptions] = useState<Record<string, string[]>>({});
@@ -193,7 +194,13 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
     catch (e) { setError(e instanceof Error ? e.message : 'Помилка видалення'); }
     finally { setDeleting(false); }
   };
+  if (kind === 'routes' && outside) return <OutsideRoutes canEdit={canEdit} onBack={() => {
+    setOutside(false); setPage(1); setRefresh(n => n + 1); setOptionsRetry(n => n + 1);
+  }} />;
   return <>
+    {kind === 'routes' && <div className={styles.actions}>
+      <button type="button" onClick={() => setOutside(true)}>Торгові точки поза маршрутом</button>
+    </div>}
     <div className={styles.tools}><input aria-label="Пошук" placeholder="Пошук за назвою..." value={query} onChange={e => { setQuery(e.target.value); setPage(1); }}/>{canEdit && <button onClick={newEntry}>+ Додати</button>}</div>
     {kind === 'routes' && <label className={styles.seasonalToggle}>
       <input type="checkbox" role="switch" checked={includeSeasonal} onChange={event => {
@@ -305,5 +312,72 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <div className={styles.actions}><button disabled={saving} onClick={() => setEditing(null)}>Скасувати</button><button disabled={saving} onClick={() => void save()}>{saving ? 'Збереження…' : 'Зберегти'}</button></div>
     </section></div>}
+  </>;
+}
+
+type OutsideRow = { store_code: string; store_name: string; agent_name: string; route_code: string | null; last_sale: string };
+const outsideUrl = '/api/admin/dictionaries/routes/outside';
+
+function OutsideRoutes({ canEdit, onBack }: { canEdit: boolean; onBack: () => void }) {
+  const [rows, setRows] = useState<OutsideRow[]>([]);
+  const [agent, setAgent] = useState('');
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<OutsideRow | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setError(''); setNotice('');
+    void request<{ rows: OutsideRow[] }>(outsideUrl, 'GET', undefined, controller.signal)
+      .then(result => { if (!controller.signal.aborted) { setRows(result.rows); setAgent(''); } })
+      .catch(() => { if (!controller.signal.aborted) { setRows([]); setError('Не вдалося звірити продажі. Натисніть «Оновити».'); } })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [refresh]);
+  const add = async () => {
+    if (!selected || saving) return;
+    setSaving(true); setError(''); setNotice('');
+    try {
+      await request(outsideUrl + '/add', 'POST', { store_code: selected.store_code, agent_name: selected.agent_name });
+      setRows(prev => prev.filter(row => row.store_code !== selected.store_code));
+      setNotice('Додано «' + selected.store_name + '». День та сезонність можна вказати в «Маршрутах».');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Не вдалося додати ТТ.'); }
+    finally { setSaving(false); setSelected(null); }
+  };
+  const agents = [...new Set(rows.map(r => r.agent_name))].sort((a,b) => a.localeCompare(b,'uk'));
+  const visible = rows.filter(r => (!agent || r.agent_name === agent) &&
+    [r.store_name,r.store_code,r.agent_name,r.route_code].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  return <>
+    <div className={styles.filterBar}>
+      <button type="button" disabled={saving} onClick={onBack}>‹ Маршрути</button>
+      <button type="button" disabled={loading || saving} onClick={() => setRefresh(n => n + 1)}>Оновити</button>
+    </div>
+    <h2>Торгові точки поза маршрутом</h2>
+    <p>Продажі за останні 10 тижнів · код ТТ відсутній у довіднику</p>
+    <div className={styles.tools}><input aria-label="Пошук ТТ" placeholder="Назва, код ТТ або ПТТ" value={search} onChange={e => setSearch(e.target.value)} /></div>
+    <div className={styles.filterPanel}><label>Торговий представник
+      <select value={agent} onChange={e => setAgent(e.target.value)}>
+        <option value="">Усі доступні</option>
+        {agents.map(name => <option key={name}>{name}</option>)}
+      </select>
+    </label></div>
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {loading ? <p>Звіряємо продажі…</p> : <>
+      {!error && <p>{!rows.length ? 'Усі знайдені ТТ вже є в довіднику.' : 'Знайдено: ' + visible.length}</p>}
+      <div className={styles.list}>{visible.map(row => <article key={row.store_code} className={styles.item}>
+        <div><strong>{row.store_name}</strong>
+          <small>{[row.agent_name, row.route_code, row.store_code].filter(Boolean).join(' · ')}</small>
+          <small>Останній продаж {row.last_sale.split('-').reverse().join('.')}</small>
+        </div>
+        {canEdit && <div className={styles.actions}><button type="button" onClick={() => setSelected(row)}>Додати в маршрут</button></div>}
+      </article>)}</div>
+    </>}
+    {selected && canEdit && <AppDialog title="Додати ТТ в маршрут?"
+      message={selected.store_name + ' · ' + selected.agent_name + '. День візиту не задано, сезонність вимкнено.'}
+      confirmLabel="Додати" busy={saving} onClose={() => setSelected(null)} onConfirm={() => void add()} />}
   </>;
 }
