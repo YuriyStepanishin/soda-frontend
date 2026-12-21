@@ -370,10 +370,12 @@ export default function App() {
         </Suspense>
       );
     }
-    if (page === 'plan-targets' && canUseLaskaTools) {
+    if ((page === 'plan-targets' || page === 'implementation') && canUseLaskaTools) {
       return (
         <Suspense fallback={<Loader />}>
           <LaskaPlanTargets
+            key={page}
+            execution={page === 'implementation'}
             canEdit={['admin', 'manager'].includes(userRole ?? '')}
           />
         </Suspense>
@@ -676,7 +678,7 @@ export default function App() {
               onOpenImplementation={() =>
                 runProtectedAction(
                   () => setPage('implementation'),
-                  'implementation'
+                  activeDatabase === 'laska' ? undefined : 'implementation'
                 )
               }
               onOpenStoreCheck={() =>
@@ -716,7 +718,7 @@ export default function App() {
               canOpenMessages={
                 canAccess('messages') && backendFeatures.messages
               }
-              canOpenImplementation={canAccess('implementation')}
+              canOpenImplementation={canUseLaskaTools || (activeDatabase === 'olgatorg' && canAccess('implementation'))}
               canOpenBonusReport={canAccess('bonus-report')}
               canOpenDisplayReport={canAccess('display-report')}
               canOpenStoreCheck={backendFeatures.storeCheckCreate}
@@ -786,8 +788,19 @@ export default function App() {
   }
   if (canUseLaskaTools)
     navigation.push({
+      id: 'implementation',
+      label: 'Виконання',
+      symbol: 'sales',
+      onClick: () => runProtectedAction(() => {
+        resetToHome();
+        setPage('implementation');
+      }),
+    });
+  if (canUseLaskaTools)
+    navigation.push({
       id: 'plan-targets',
-      label: 'Планові показники',
+      group: 'Аналітика',
+      label: 'Планування',
       symbol: 'more',
       onClick: () =>
         runProtectedAction(() => {
@@ -935,7 +948,7 @@ export default function App() {
   // One navigation hierarchy for desktop, tablet and mobile.
   for (const item of navigation) {
     if (item.id === 'receivables') item.group = 'Дебіторка';
-    else if (item.id !== 'home' && !item.group) item.group = 'Аналітика';
+    else if (item.id !== 'home' && !(canUseLaskaTools && item.id === 'implementation') && !item.group) item.group = 'Аналітика';
   }
   if (canUseLaskaTools) {
     navigation.push({
