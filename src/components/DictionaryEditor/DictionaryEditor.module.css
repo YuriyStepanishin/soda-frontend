@@ -43,3 +43,15 @@
 
 .item small{font-size:13px;overflow-wrap:anywhere}
 @media(max-width:650px){.item small{font-size:12px;line-height:1.55}}
+
+.main .header { flex-wrap: nowrap; justify-content: space-between; }
+.main .header h1 { flex-shrink: 0; }
+.main .header .outsideButton {
+  min-width: 0; min-height: 44px; padding: 8px 12px;
+  background: #ff982f; border-color: #ffad54; color: #241606;
+  font-size: clamp(13px, 3.7vw, 16px); line-height: 1.2;
+  font-weight: 700; white-space: normal; text-wrap: balance;
+}
+.main .header .outsideButton:hover:not(:disabled) {
+  background: #ffaf53; border-color: #ffc178;
+}
