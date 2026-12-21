@@ -22,7 +22,7 @@ type Plan = {
   displayOrder: number;
   agentPlans: Record<string, number>;
 };
-type Agent = { name: string; department: string };
+type Agent = { code: string | null; title: string | null; name: string; department: string };
 const endpoint = '/api/laska/plan-targets';
 const metrics: Record<Metric, string> = {
   grn: 'Сума, грн',
@@ -65,13 +65,13 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
   const agentSectionId = useId();
   const selectedPlan = draft.find(row => row.id === selectedId);
   const agents = useQuery({
-    queryKey: ['laska-plan-agents'],
+    queryKey: ['laska-plan-agents', 'territories'],
     queryFn: ({ signal }) =>
       apiGet<{ rows: Agent[] }>(endpoint + '/agents', {
         authenticated: true,
         signal,
       }),
-    enabled: canEdit && Boolean(selectedPlan),
+    enabled: canEdit,
     staleTime: 300000,
   });
   useEffect(() => {
@@ -83,6 +83,7 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
 
   const agentRows = (agents.data?.rows ?? []).map(agent => ({
     ...agent,
+    key: agent.code || agent.name,
     department: agent.department || 'Без відділу',
   }));
   const departments = [...new Set(agentRows.map(agent => agent.department))];
@@ -117,8 +118,10 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
     setDraft(rows => rows.filter(row => row.id !== id));
   }
 
-  function updateAgentPlan(plan: Plan, name: string, value: string) {
+  function updateAgentPlan(plan: Plan, agent: Agent, value: string) {
     const agentPlans = { ...plan.agentPlans };
+    const name = agent.code || agent.name;
+    if (agent.code) delete agentPlans[agent.name];
     if (value === '') delete agentPlans[name];
     else agentPlans[name] = Math.max(0, Number(value) || 0);
     update(plan.id, { agentPlans });
@@ -128,7 +131,15 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
     setBusy(true);
     setMessage('');
     try {
-      const rows = draft.map((row, index) => ({ ...row, displayOrder: index + 1 }));
+      const rows = draft.map((row, index) => {
+        const agentPlans = { ...row.agentPlans };
+        for (const { code, name } of agentRows) {
+          if (!code || !name || agentPlans[name] === undefined) continue;
+          agentPlans[code] ??= agentPlans[name];
+          delete agentPlans[name];
+        }
+        return { ...row, agentPlans, displayOrder: index + 1 };
+      });
       await apiPutJson(endpoint, rows, { authenticated: true, tenant: 'laska' });
       client.setQueryData(['laska-plan-targets'], { rows });
       setDirty(false);
@@ -223,13 +234,13 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
                           type="button"
                           aria-pressed={selectedId === row.id}
                           aria-controls={agentSectionId}
-                          aria-label={['Плани ТП', row.label || metrics[row.metric]].join(' · ')}
+                          aria-label={['Плани ПТТ і ТП', row.label || metrics[row.metric]].join(' · ')}
                           onClick={() => {
                             if (selectedId === row.id) plansHeading.current?.focus();
                             else setSelectedId(row.id);
                           }}
                         >
-                          Плани ТП
+                          Плани ПТТ і ТП
                         </button>
                         {canEdit && (
                           <button
@@ -259,7 +270,7 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
         hidden={!selectedPlan}
       >
         <h2 id="laska-agent-plans-heading" ref={plansHeading} tabIndex={-1}>
-          2. Торгові представники
+          2. Території та торгові представники
         </h2>
         {selectedPlan && (
           <>
@@ -277,6 +288,9 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
                 </label>
               )}
             </div>
+            {canEdit && agents.isSuccess && (
+              <p>ПТТ — {visibleAgents.filter(a => a.code).length} · ТП — {new Set(visibleAgents.map(a => a.name).filter(Boolean)).size}. Продажі за 28 днів, без каси. Усі ПТТ залишаються у списку.</p>
+            )}
             {canEdit && agents.isLoading && <p>Завантажуємо торгових представників…</p>}
             {canEdit && agents.isError && (
               <p role="alert">
@@ -291,15 +305,16 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
               <table className={styles.agentPlans}>
                 <thead>
                   <tr>
-                    <th scope="col">Торговий представник</th>
+                    <th scope="col">ПТТ / торговий представник</th>
                     <th scope="col">План, {planUnits[selectedPlan.metric]}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {canEdit ? visibleAgents.map(agent => (
-                    <tr key={agent.department + ':' + agent.name}>
+                    <tr key={agent.key}>
                       <th scope="row">
-                        {agent.name}
+                        <strong>{agent.code || 'Без ПТТ'}</strong> · {agent.name || 'Без активного ТП'}
+                        {agent.title && <small>{agent.title}</small>}
                         {!department && <small>{agent.department}</small>}
                       </th>
                       <td>
@@ -309,10 +324,10 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
                           step="any"
                           inputMode="decimal"
                           disabled={busy}
-                          aria-label={['План', agent.name].join(' · ')}
+                          aria-label={['План', agent.key, agent.name].join(' · ')}
                           placeholder="Ввести план"
-                          value={selectedPlan.agentPlans[agent.name] ?? ''}
-                          onChange={e => updateAgentPlan(selectedPlan, agent.name, e.target.value)}
+                          value={selectedPlan.agentPlans[agent.key] ?? selectedPlan.agentPlans[agent.name] ?? ''}
+                          onChange={e => updateAgentPlan(selectedPlan, agent, e.target.value)}
                         />
                       </td>
                     </tr>
@@ -334,7 +349,7 @@ export default function LaskaPlanTargets({ canEdit }: { canEdit: boolean }) {
 
       {canEdit && plans.data && (
         <footer className={styles.actions}>
-          <button type="button" disabled={!dirty || busy} onClick={() => void save()}>
+          <button type="button" disabled={!dirty || busy || !agents.isSuccess} onClick={() => void save()}>
             {busy ? 'Зберігаємо…' : 'Зберегти плани'}
           </button>
           {message && <p role="status">{message}</p>}
