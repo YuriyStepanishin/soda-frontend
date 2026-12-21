@@ -5,26 +5,84 @@ const CHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 let pending: Promise<boolean> | undefined;
 let lastCheck = 0;
-let notify: (() => void) | undefined;
+let notify: ((ready: boolean) => void) | undefined;
+let manualCheck = false;
+let handled: ServiceWorker | null = null;
 let apply: ReturnType<typeof registerSW> | undefined;
 let installing = false;
 
-export function checkForUpdate(manual = false): Promise<boolean> {
-  if (pending) return pending;
-  if (!('serviceWorker' in navigator) || !navigator.onLine || installing ||
-      (!manual && Date.now() - lastCheck < 30000)) return Promise.resolve(false);
-  lastCheck = Date.now();
-  pending = (async () => {
-    const reg = await navigator.serviceWorker.getRegistration();
-    if (!reg) return false;
-    if (!reg.waiting && !reg.installing) await reg.update();
-    if (reg.waiting && navigator.serviceWorker.controller) {
-      if (manual) notify?.();
-      return true;
-    }
-    return Boolean(reg.installing && navigator.serviceWorker.controller);
-  })().finally(() => { pending = undefined; });
-  return pending;
+function waitUntilInstalled(worker: ServiceWorker): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const finish = () => {
+      window.clearTimeout(timer);
+      worker.removeEventListener('statechange', changed);
+    };
+    const changed = () => {
+      if (worker.state === 'installing' || worker.state === 'parsed') return;
+      finish();
+      if (worker.state === 'redundant') reject(new Error('Завантаження перервано. Повторіть перевірку.'));
+      else resolve();
+    };
+    const timer = window.setTimeout(() => {
+      finish();
+      reject(new Error('Завантаження триває. SODA сповістить, коли оновлення буде готове.'));
+    }, 30000);
+    worker.addEventListener('statechange', changed);
+    changed();
+  });
+}
+
+async function inspectWorker() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) return false;
+  if (!reg.waiting && !reg.installing) await reg.update();
+  const worker = reg.installing;
+  if (worker && navigator.serviceWorker.controller) await waitUntilInstalled(worker);
+  return Boolean(reg.waiting && navigator.serviceWorker.controller);
+}
+
+export async function checkForUpdate(manual = false): Promise<boolean> {
+  if (!('serviceWorker' in navigator) || !navigator.onLine || installing) return false;
+  if (!pending) {
+    if (!manual && Date.now() - lastCheck < 30000) return false;
+    lastCheck = Date.now();
+    let timer: number | undefined;
+    pending = Promise.race([
+      inspectWorker(),
+      new Promise<boolean>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error('Перевірка затягнулася. Повторіть спробу.')), 35000);
+      }),
+    ]).finally(() => {
+      window.clearTimeout(timer);
+      pending = undefined;
+    });
+  }
+  const ready = await pending;
+  if (manual && ready) handled = (await navigator.serviceWorker.getRegistration())?.waiting ?? null;
+  return ready;
+}
+
+export function manualUpdateMode(active: boolean) {
+  manualCheck = active;
+  if (active) notify?.(false);
+}
+
+export async function installUpdate() {
+  if (!apply || installing) throw new Error('Оновлення вже виконується або ще не готове.');
+  installing = true;
+  let timer: number | undefined;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration?.waiting) throw new Error('Повторіть перевірку оновлення.');
+    const timeout = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error('Не вдалося перезапустити SODA. Повторіть перевірку.')), 20000);
+    });
+    // Workbox performs the single reload on controller change.
+    await Promise.race([apply(true).then(() => timeout), timeout]);
+  } finally {
+    window.clearTimeout(timer);
+    installing = false;
+  }
 }
 
 export default function AppUpdateNotice() {
@@ -34,12 +92,17 @@ export default function AppUpdateNotice() {
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    notify = () => { if (!installing) setUpdateReady(true); };
+    notify = ready => setUpdateReady(ready);
     if (!apply) {
       lastCheck = Date.now();
       apply = registerSW({
         immediate: true,
-        onNeedRefresh() { notify?.(); },
+        onNeedRefresh() {
+          if (manualCheck || installing) return;
+          void navigator.serviceWorker.getRegistration().then(reg => {
+            if (!manualCheck && !installing && reg?.waiting && reg.waiting !== handled) notify?.(true);
+          }).catch(() => {});
+        },
         onRegisterError(error) { console.warn('SODA: помилка реєстрації', error); },
       });
     }
@@ -67,13 +130,10 @@ export default function AppUpdateNotice() {
       <span style={{ flex: '1 1 190px' }}>Оновлення SODA завантажено. Збережіть незавершену роботу перед перезапуском.</span>
       {failed && <span role="alert">Оновлення не вдалося. Спробуйте ще раз.</span>}
       <button type="button" disabled={applying} onClick={() => {
-        if (!apply || installing) return;
-        installing = true;
+        if (installing) return;
         setFailed(false);
         setApplying(true);
-        // Workbox reloads on controlling. Do not reload a second time here.
-        void apply(true).catch(error => {
-          installing = false;
+        void installUpdate().catch(error => {
           setFailed(true);
           console.error('SODA: не вдалося застосувати оновлення', error);
           setApplying(false);
