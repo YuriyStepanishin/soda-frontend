@@ -471,17 +471,17 @@ function OutletReport({territory}:{territory:string}) {
         </select>
       </div>
       <p><strong>ТТ з потенціалом · {groups.reduce((sum,g)=>sum+g.points.length,0)}</strong></p>
-      <p className={styles.note}><span style={{color:'#ffb14b'}}>● Без покупки</span> · <span style={{color:'#64d9ff'}}>● Дозамовлення</span> · ✓ Виконано · — Немає історії</p>
+      <p className={styles.note}><span className={styles.missing}>● Без покупки</span> · <span className={styles.reorder}>● Дозамовлення</span> · <span className={styles.done}>✓ Виконано</span> · — Немає історії</p>
       {groups.map(g=><section key={g.day}>
         <h3>{g.day} · {g.points.length} ТТ</h3>
-        {g.points.map((o,i)=><article key={i} style={{border:'1px solid #365577',borderRadius:12,padding:10,marginBottom:12}}>
+        {g.points.map((o,i)=><article key={i} className={styles.outlet}>
           <strong>{o.days || 'Без дня'} · {o.name}</strong>
           <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:4}}>
             {categories.filter(c=>!metric||metric===c).map(c=>{
               const {amount,actual}=needs(o,c);
-              return <div key={c} style={{textAlign:'center',padding:'6px 1px',borderRadius:7,background:'#102c50',color:'#dbeaff'}}>
+              return <div key={c} className={styles.metric}>
                 <div style={{fontSize:12}}>{c.replace(' Ласка','').replace(' Кристал','').replace(' Фрост','')}</div>
-                <strong style={{color:amount ? actual>0?'#64d9ff':'#ffb14b' : actual>0?'#61dfa9':'#9cb2ca'}}>{amount ? fmt(amount)+(c==='Пресерви'?' шт':' кг') : actual>0?'✓':'—'}</strong>
+                <strong className={amount ? actual>0 ? styles.reorder : styles.missing : actual>0 ? styles.done : styles.empty}>{amount ? fmt(amount)+(c==='Пресерви'?' шт':' кг') : actual>0?'✓':'—'}</strong>
               </div>;
             })}
           </div>
