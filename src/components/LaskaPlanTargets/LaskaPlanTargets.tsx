@@ -190,7 +190,7 @@ function Editor({ canEdit }: { canEdit: boolean }) {
                   {canEdit ? <button disabled={busy} onClick={() => edit({...p})} aria-label={'Редагувати ' + p.label}>
                     {p.metric === 'tt' && p.scope ? 'АКБ · ' + pairScope(p.scope) : p.label} ✎
                   </button> : p.label}
-                  <small>{planUnits[p.metric]}{canEdit && p.bonus ? ' · ' + fmt(p.bonus) + (p.bonusMode === 'percent' ? '%' : ' грн') : ''}</small>
+                  <small>{planUnits[p.metric]}{canEdit && p.bonus != null ? ' · ' + fmt(p.bonus) + (p.bonusMode === 'percent' ? '%' : ' грн') : ''}</small>
                 </th>)}
               </tr></thead>
               {departments.filter(d => !department || d === department).map(d => {
@@ -305,7 +305,7 @@ function groupFacts(facts: Fact[]) {
   const paired = new Map<string, Fact>();
   for (const f of facts) {
     if (!f.scope || f.metric.startsWith('tt')) continue;
-    const scope = f.scope === 'LIMO' ? 'LIMO · 4 види вареників' : f.scope;
+    const scope = f.scope;
     const matches = facts.filter(a => a.scope === scope && a.metric === 'tt' && !used.has(a.id));
     if (matches.length === 1 && !matches[0].bonus) {
       used.add(matches[0].id);
@@ -313,17 +313,18 @@ function groupFacts(facts: Fact[]) {
     }
   }
   return facts.filter(f => !used.has(f.id)).map(f => {
-    const akb = paired.get(f.id);
+    const special = f.scope === 'LIMO · 4 види вареників' && f.metric === 'tt';
+    const akb = special ? f : paired.get(f.id);
     const progress = ratio(f);
     const coverage = ratio(akb);
     const percentMode = f.bonusMode === 'percent';
-    const unit = !percentMode && progress != null && f.bonus != null && akb && akb.target > 0
+    const unit = !special && !percentMode && progress != null && f.bonus != null && akb && akb.target > 0
       ? f.bonus * progress / akb.target : null;
     const earned = percentMode
       ? f.revenue == null || f.bonus == null ? null : f.revenue * f.bonus / 100
       : f.bonus == null || progress == null || (akb && coverage == null)
       ? null : f.bonus * progress * (coverage ?? 1);
-    return { f, akb, progress, coverage, unit, earned };
+    return { f, special, akb, progress, coverage, unit, earned };
   });
 }
 
@@ -365,12 +366,12 @@ export function ExecutionTable({ data }: { data: Report }) {
           {data.financial && ['Ставка','Факт','1 ТТ'].map(title =>
             <th scope="col" key={title} data-part="Бонус">{title}</th>)}
         </tr></thead>
-        <tbody>{rows.map(({ f, akb, progress, coverage, unit, earned }) =>
+        <tbody>{rows.map(({ f, special, akb, progress, coverage, unit, earned }) =>
           <tr key={f.id}>
-            <th scope="row">{f.label}<small>{planUnits[f.metric]}{f.scope === 'LIMO' && akb ? ' · АКБ 4 видів вареників' : ''}</small></th>
-            <td data-part="Обсяг">{fmt(f.target)}</td><td data-part="Обсяг"><b>{fmt(f.actual)}</b></td>
-            <td data-part="Обсяг"><Percent value={progress} /></td>
-            <td data-part="Обсяг">{fmt(gap(f))}</td>
+            <th scope="row">{special ? 'Вареники LIMO' : f.label}<small>{special ? 'Спецзавдання · АКБ, ТТ' : planUnits[f.metric]}</small></th>
+            <td data-part="Обсяг">{special ? "—" : fmt(f.target)}</td><td data-part="Обсяг"><b>{special ? "—" : fmt(f.actual)}</b></td>
+            <td data-part="Обсяг"><Percent value={special ? null : progress} /></td>
+            <td data-part="Обсяг">{special ? "—" : fmt(gap(f))}</td>
             <td data-part="АКБ">{fmt(akb?.target)}</td><td data-part="АКБ"><b>{fmt(akb?.actual)}</b></td>
             <td data-part="АКБ"><Percent value={coverage} /></td>
             <td data-part="АКБ">{fmt(gap(akb))}</td>
@@ -471,7 +472,7 @@ function OutletReport({territory}:{territory:string}) {
         </select>
       </div>
       <p><strong>ТТ з потенціалом · {groups.reduce((sum,g)=>sum+g.points.length,0)}</strong></p>
-      <p className={styles.note}><span className={styles.missing}>● Без покупки</span> · <span className={styles.reorder}>● Дозамовлення</span> · <span className={styles.done}>✓ Виконано</span> · — Немає історії</p>
+      <p className={styles.note}><span className={styles.missing}>● Без покупки</span> · <span className={styles.reorder}>● Дозамовлення</span> · <span className={styles.done}>✓ Виконано</span> · 🔴 Немає історії</p>
       {groups.map(g=><section key={g.day}>
         <h3>{g.day} · {g.points.length} ТТ</h3>
         {g.points.map((o,i)=><article key={i} className={styles.outlet}>
@@ -481,7 +482,7 @@ function OutletReport({territory}:{territory:string}) {
               const {amount,actual}=needs(o,c);
               return <div key={c} className={styles.metric}>
                 <div style={{fontSize:12}}>{c.replace(' Ласка','').replace(' Кристал','').replace(' Фрост','')}</div>
-                <strong className={amount ? actual>0 ? styles.reorder : styles.missing : actual>0 ? styles.done : styles.empty}>{amount ? fmt(amount)+(c==='Пресерви'?' шт':' кг') : actual>0?'✓':'—'}</strong>
+                <strong className={amount ? actual>0 ? styles.reorder : styles.missing : actual>0 ? styles.done : styles.empty}>{amount ? fmt(amount)+(c==='Пресерви'?' шт':' кг') : actual>0?'✓':<span role="img" aria-label="Немає історії">🔴</span>}</strong>
               </div>;
             })}
           </div>
