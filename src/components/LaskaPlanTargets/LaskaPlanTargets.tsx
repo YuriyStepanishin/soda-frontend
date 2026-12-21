@@ -388,6 +388,7 @@ export function ExecutionTable({ data }: { data: Report }) {
 }
 
 function Execution() {
+  const cache = useQueryClient();
   const [key, select] = useState('');
   const report = useQuery({
     queryKey: ['laska-execution', key],
@@ -401,7 +402,7 @@ function Execution() {
     <section className={styles.panel}>
       <div className={styles.sectionHeader}>
         <strong>Поточний місяць · за торговим у накладній</strong>
-        <button type="button" disabled={report.isFetching} onClick={() => void report.refetch()}>Оновити</button>
+        <button type="button" disabled={report.isFetching} onClick={() => { void report.refetch(); void cache.invalidateQueries({queryKey:["laska-execution","outlets"]}); }}>Оновити</button>
       </div>
       {report.isLoading && <p>Розраховуємо виконання…</p>}
       {report.isError && <p role="alert">Не вдалося завантажити виконання. Натисніть «Оновити».</p>}
@@ -415,13 +416,81 @@ function Execution() {
         </label>
         {data.latest && <p className={styles.note}>Останній продаж · {data.latest.split('-').reverse().join('.')}</p>}
         <ExecutionTable data={data} />
-        <details><summary>Як рахується виконання</summary>
-          <p>Обсяг і АКБ враховують продажі торгового з початку місяця. Відсоток виконання дорівнює факту, поділеному на план, × 100.</p>
-          <p>Бонус KPI = ставка × виконання обсягу × виконання АКБ. Для LIMO бонус розраховується від суми продажу всього бренду без множника АКБ. «1 ТТ» — внесок однієї додаткової точки за поточного обсягу.</p>
-          <p>Попереднє правило «Виробництво» за звітами 20.12.2026 охоплює солену й оброблену рибу та соуси ТМ «Кристал». Виключення потребують підтвердження — 00-Х0501073, 00-Х0504037, 00-Х0504144, 00-Х0505002.</p>
-        </details>
+        <OutletReport key={data.selected} territory={data.selected} />
         {data.facts.some(f => f.actual === null) && <p>«—» означає відсутність даних продажів.</p>}
       </> : <p>Для доступних територій немає планів.</p>)}
     </section>
   </section>;
+}
+
+type Outlet = {
+  name: string;
+  days: string | null;
+  vals: Record<string,[number,number]>;
+};
+const weekdays = ['ПН','ВТ','СР','ЧТ','ПТ','Без дня'];
+function needs(point: Outlet, category: string) {
+  const [history, actual] = point.vals[category] ?? [0,0];
+  const gap = Math.max(0,history/5 - Math.max(0,actual));
+  const amount = category === 'Пресерви' ? Math.ceil(gap) : Math.round(gap*100)/100;
+  return {history,actual,amount};
+}
+function OutletReport({territory}:{territory:string}) {
+  const [open,setOpen] = useState(false);
+  const [day,setDay] = useState('');
+  const [search,setSearch] = useState('');
+  const [metric,setMetric] = useState('');
+  const query = useQuery({
+    queryKey:['laska-execution','outlets',territory],
+    enabled:open,
+    staleTime:60000,
+    queryFn:({signal})=>apiGet<{outlets:Outlet[];categories:string[]}>(
+      endpoint+'/execution?outlets=1&key='+encodeURIComponent(territory),{authenticated:true,signal}),
+  });
+  const {outlets=[], categories=[]} = query.data ?? {};
+  const groups = weekdays.map(d=>({
+    day:d,
+    points:outlets.filter(o=>(day ? day===d && (o.days || 'Без дня').includes(day)
+      : (weekdays.find(w=>o.days?.includes(w)) || 'Без дня')===d)
+      && o.name?.toLowerCase().includes(search.toLowerCase().trim())
+      && (metric ? [metric] : categories).some(c=>needs(o,c).amount>0))
+  })).filter(g=>g.points.length);
+  return <details onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary style={{cursor:'pointer',fontWeight:700}}>Звіт по ТТ · на два візити</summary>
+    {query.isFetching && <p>Завантажуємо точки…</p>}
+    {query.isError && <button type="button" onClick={()=>void query.refetch()}>Повторити завантаження</button>}
+    {query.data && <>
+      <p className={styles.note}>Потенціал на два візити = продажі за 10 тижнів до початку місяця ÷ 5 мінус факт місяця.</p>
+      <div style={{display:'grid',gap:8}}>
+        <input aria-label="Пошук ТТ" placeholder="Пошук торгової точки" value={search} onChange={e=>setSearch(e.target.value)}/>
+        <select aria-label="День маршруту" value={day} onChange={e=>setDay(e.target.value)}>
+          <option value="">Усі дні</option>{weekdays.map(w=><option key={w}>{w}</option>)}
+        </select>
+        <select aria-label="Показник" value={metric} onChange={e=>setMetric(e.target.value)}>
+          <option value="">Усі показники</option>{categories.map(c=><option key={c}>{c}</option>)}
+        </select>
+      </div>
+      <p><strong>ТТ з потенціалом · {groups.reduce((sum,g)=>sum+g.points.length,0)}</strong></p>
+      <p className={styles.note}><span style={{color:'#ffb14b'}}>● Без покупки</span> · <span style={{color:'#64d9ff'}}>● Дозамовлення</span> · ✓ Виконано · — Немає історії</p>
+      {groups.map(g=><section key={g.day}>
+        <h3>{g.day} · {g.points.length} ТТ</h3>
+        {g.points.map((o,i)=><article key={i} style={{border:'1px solid #365577',borderRadius:12,padding:10,marginBottom:12}}>
+          <strong>{o.days || 'Без дня'} · {o.name}</strong>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:4}}>
+            {categories.filter(c=>!metric||metric===c).map(c=>{
+              const {amount,actual}=needs(o,c);
+              return <div key={c} style={{textAlign:'center',padding:'6px 1px',borderRadius:7,background:'#102c50',color:'#dbeaff'}}>
+                <div style={{fontSize:12}}>{c.replace(' Ласка','').replace(' Кристал','').replace(' Фрост','')}</div>
+                <strong style={{color:amount ? actual>0?'#64d9ff':'#ffb14b' : actual>0?'#61dfa9':'#9cb2ca'}}>{amount ? fmt(amount)+(c==='Пресерви'?' шт':' кг') : actual>0?'✓':'—'}</strong>
+              </div>;
+            })}
+          </div>
+          <details><summary>Історія та факт</summary>
+            <small>Показник · 10 тижнів · факт місяця</small>
+            {categories.map(c=>{const {history,actual}=needs(o,c);return <div key={c}>{c} · {fmt(history)} · {fmt(actual)}</div>;})}
+          </details>
+        </article>)}
+      </section>)}
+    </>}
+  </details>;
 }
