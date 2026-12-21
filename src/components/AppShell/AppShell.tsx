@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import DateTime from '../DateTime/DateTime';
 import ThemeSwitcher from './ThemeSwitcher';
 import SectionIcon from './SectionIcon';
-import { checkForUpdate } from '../AppUpdateNotice';
+import { checkForUpdate, installUpdate, manualUpdateMode } from '../AppUpdateNotice';
 import { useNavigationBack } from '../Navigation/useNavigationBack';
 import styles from './AppShell.module.css';
 
@@ -97,24 +97,39 @@ export default function AppShell({
       return;
     }
     setUpdateState('checking');
-    setUpdateMessage('Перевіряємо версію на сервері…');
+    setUpdateMessage(updateAvailable ? 'Встановлюємо оновлення…' : 'Перевіряємо версію на сервері…');
+    manualUpdateMode(true);
     try {
+      if (updateAvailable) {
+        await installUpdate();
+        return;
+      }
       if (!navigator.onLine) {
         setUpdateState('offline');
         setUpdateMessage('Немає інтернету. Перевірку оновлень відкладено.');
         return;
       }
-      const response = await fetch('/version.json?check=' + Date.now(), {
-        cache: 'no-store',
-      });
-      if (!response.ok) throw new Error('Не вдалося отримати версію сервера');
-      const payload: { version?: string } = await response.json();
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 12000);
+      let payload: { version?: string };
+      try {
+        const response = await fetch('/version.json?check=' + Date.now(), {
+          cache: 'no-store', signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Не вдалося отримати версію сервера');
+        payload = await response.json();
+      } finally {
+        window.clearTimeout(timer);
+      }
       if (!payload.version) throw new Error('Відсутній номер версії');
       if ('serviceWorker' in navigator) {
+        setUpdateMessage(compareVersions(payload.version, __APP_VERSION__) > 0
+          ? 'Завантажуємо версію ' + payload.version + '…'
+          : 'Перевіряємо готовність оновлення…');
         if (await checkForUpdate(true)) {
-          setUpdateState('idle');
-          setUpdateMessage('');
-          setMenuOpen(false);
+          setUpdateAvailable(true);
+          setUpdateState('ready');
+          setUpdateMessage('Оновлення готове. Збережіть зміни перед перезапуском.');
           return;
         }
         if (compareVersions(payload.version, __APP_VERSION__) > 0) {
@@ -129,7 +144,7 @@ export default function AppShell({
         setUpdateMessage(
           'Доступна версія ' +
             payload.version +
-            '. Натисніть «Встановити оновлення».'
+            '. Натисніть «Оновити».'
         );
       } else {
         setUpdateAvailable(false);
@@ -137,10 +152,15 @@ export default function AppShell({
         setUpdateMessage('У вас актуальна версія ' + __APP_VERSION__ + '.');
       }
     } catch (error) {
+      setUpdateAvailable(false);
       setUpdateState('error');
       setUpdateMessage(
-        error instanceof Error ? error.message : 'Помилка перевірки оновлення'
+        error instanceof Error && error.name === 'AbortError'
+          ? 'Сервер не відповів за 12 секунд. Повторіть перевірку.'
+          : error instanceof Error ? error.message : 'Помилка перевірки оновлення'
       );
+    } finally {
+      manualUpdateMode(false);
     }
   };
 
@@ -330,9 +350,9 @@ export default function AppShell({
               onClick={() => void handleRefreshApp()}
             >
               {updateState === 'checking'
-                ? 'Перевірка…'
+                ? (updateAvailable ? 'Оновлення…' : 'Перевірка…')
                 : updateAvailable
-                  ? 'Встановити оновлення'
+                  ? 'Оновити'
                   : 'Перевірити оновлення'}
             </button>
             {updateMessage && (
