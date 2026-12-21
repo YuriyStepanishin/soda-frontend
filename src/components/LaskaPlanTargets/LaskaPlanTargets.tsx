@@ -426,8 +426,6 @@ function Execution() {
 type Outlet = {
   name: string;
   days: string | null;
-  debt: number | null;
-  debtDate: string | null;
   vals: Record<string,[number,number]>;
 };
 const weekdays = ['ПН','ВТ','СР','ЧТ','ПТ','Без дня'];
@@ -442,7 +440,6 @@ function OutletReport({territory}:{territory:string}) {
   const [day,setDay] = useState('');
   const [search,setSearch] = useState('');
   const [metric,setMetric] = useState('');
-  const [debtOnly,setDebtOnly] = useState(false);
   const query = useQuery({
     queryKey:['laska-execution','outlets',territory],
     enabled:open,
@@ -455,17 +452,15 @@ function OutletReport({territory}:{territory:string}) {
     day:d,
     points:outlets.filter(o=>(day ? day===d && (o.days || 'Без дня').includes(day)
       : (weekdays.find(w=>o.days?.includes(w)) || 'Без дня')===d)
-      && (!debtOnly || Number(o.debt)>0)
       && o.name?.toLowerCase().includes(search.toLowerCase().trim())
       && (metric ? [metric] : categories).some(c=>needs(o,c).amount>0))
   })).filter(g=>g.points.length);
-  const date=outlets[0]?.debtDate;
   return <details onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary style={{cursor:'pointer',fontWeight:700}}>Звіт по ТТ · на два візити</summary>
     {query.isFetching && <p>Завантажуємо точки…</p>}
     {query.isError && <button type="button" onClick={()=>void query.refetch()}>Повторити завантаження</button>}
     {query.data && <>
-      <p className={styles.note}>10 тижнів до початку місяця · борг 14+ {date ? 'на '+date.split('-').reverse().join('.') : 'без дати'}</p>
+      <p className={styles.note}>Потенціал на два візити = продажі за 10 тижнів до початку місяця ÷ 5 мінус факт місяця.</p>
       <div style={{display:'grid',gap:8}}>
         <input aria-label="Пошук ТТ" placeholder="Пошук торгової точки" value={search} onChange={e=>setSearch(e.target.value)}/>
         <select aria-label="День маршруту" value={day} onChange={e=>setDay(e.target.value)}>
@@ -474,15 +469,13 @@ function OutletReport({territory}:{territory:string}) {
         <select aria-label="Показник" value={metric} onChange={e=>setMetric(e.target.value)}>
           <option value="">Усі показники</option>{categories.map(c=><option key={c}>{c}</option>)}
         </select>
-        <label><input type="checkbox" checked={debtOnly} onChange={e=>setDebtOnly(e.target.checked)}/> Тільки з боргом 14+</label>
       </div>
       <p><strong>ТТ з потенціалом · {groups.reduce((sum,g)=>sum+g.points.length,0)}</strong></p>
       <p className={styles.note}><span style={{color:'#ffb14b'}}>● Без покупки</span> · <span style={{color:'#64d9ff'}}>● Дозамовлення</span> · ✓ Виконано · — Немає історії</p>
       {groups.map(g=><section key={g.day}>
         <h3>{g.day} · {g.points.length} ТТ</h3>
         {g.points.map((o,i)=><article key={i} style={{border:'1px solid #365577',borderRadius:12,padding:10,marginBottom:12}}>
-          <strong>{o.name}</strong>
-          <p style={{margin:'6px 0 10px',color:Number(o.debt)>0?'#ff9188':undefined}}>{o.days || 'Без дня'} · 14+ {date ? uah(o.debt ?? 0)+' грн' : '—'}</p>
+          <strong>{o.days || 'Без дня'} · {o.name}</strong>
           <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:4}}>
             {categories.filter(c=>!metric||metric===c).map(c=>{
               const {amount,actual}=needs(o,c);
