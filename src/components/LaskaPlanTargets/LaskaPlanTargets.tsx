@@ -457,11 +457,11 @@ function OutletReport({territory}:{territory:string}) {
       && (metric ? [metric] : categories).some(c=>needs(o,c).amount>0))
   })).filter(g=>g.points.length);
   return <details onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary style={{cursor:'pointer',fontWeight:700}}>Звіт по ТТ · на два візити</summary>
+    <summary style={{cursor:'pointer',fontWeight:700}}>Звіт по ТТ · до кінця звітного періоду</summary>
     {query.isFetching && <p>Завантажуємо точки…</p>}
     {query.isError && <button type="button" onClick={()=>void query.refetch()}>Повторити завантаження</button>}
     {query.data && <>
-      <p className={styles.note}>Потенціал на два візити = продажі за 10 тижнів до початку місяця ÷ 5 мінус факт місяця.</p>
+      <p className={styles.note}>Потенціал = продажі за 10 тижнів до початку місяця ÷ 5 мінус факт місяця.</p>
       <div style={{display:'grid',gap:8}}>
         <input aria-label="Пошук ТТ" placeholder="Пошук торгової точки" value={search} onChange={e=>setSearch(e.target.value)}/>
         <select aria-label="День маршруту" value={day} onChange={e=>setDay(e.target.value)}>
