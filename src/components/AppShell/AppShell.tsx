@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import DateTime from '../DateTime/DateTime';
 import ThemeSwitcher from './ThemeSwitcher';
 import SectionIcon from './SectionIcon';
-import AppDialog from '../Navigation/AppDialog';
+import { checkForUpdate } from '../AppUpdateNotice';
 import { useNavigationBack } from '../Navigation/useNavigationBack';
 import styles from './AppShell.module.css';
 
@@ -65,7 +65,6 @@ export default function AppShell({
   >('idle');
   const [updateMessage, setUpdateMessage] = useState('');
   const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [photoPercent, setPhotoPercent] = useState<number | null>(null);
   useEffect(() => {
     const onPhotoProgress = (event: Event) =>
@@ -91,29 +90,9 @@ export default function AppShell({
     }
     return 0;
   };
-  const handleRefreshApp = async (approved = false) => {
+  const handleRefreshApp = async () => {
     if (updateState === 'checking') return;
-    if (updateAvailable) {
-      if (!approved) {
-        setConfirmUpdate(true);
-        return;
-      }
-      setConfirmUpdate(false);
-      setUpdateState('checking');
-      setUpdateMessage('Застосовуємо оновлення…');
-      const registration = await navigator.serviceWorker?.getRegistration();
-      if (registration?.waiting) {
-        const controllerChanged = new Promise<void>(resolve => {
-          navigator.serviceWorker.addEventListener(
-            'controllerchange',
-            () => resolve(),
-            { once: true }
-          );
-          window.setTimeout(resolve, 5000);
-        });
-        registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-        await controllerChanged;
-      }
+    if (updateAvailable && !('serviceWorker' in navigator)) {
       window.location.reload();
       return;
     }
@@ -132,8 +111,17 @@ export default function AppShell({
       const payload: { version?: string } = await response.json();
       if (!payload.version) throw new Error('Відсутній номер версії');
       if ('serviceWorker' in navigator) {
-        const registration = await navigator.serviceWorker.getRegistration();
-        await registration?.update();
+        if (await checkForUpdate(true)) {
+          setUpdateState('idle');
+          setUpdateMessage('');
+          setMenuOpen(false);
+          return;
+        }
+        if (compareVersions(payload.version, __APP_VERSION__) > 0) {
+          setUpdateState('ready');
+          setUpdateMessage('Нова версія ще не готова. Повторіть перевірку пізніше.');
+          return;
+        }
       }
       if (compareVersions(payload.version, __APP_VERSION__) > 0) {
         setUpdateAvailable(true);
@@ -526,15 +514,6 @@ export default function AppShell({
           )}
         </main>
       </div>
-      {confirmUpdate && (
-        <AppDialog
-          title="Встановити оновлення?"
-          message="SODA завантажить нову версію. Незбережені дані форми можуть бути втрачені."
-          onClose={() => setConfirmUpdate(false)}
-          onConfirm={() => void handleRefreshApp(true)}
-          confirmLabel="Оновити"
-        />
-      )}
     </div>
   );
 }
