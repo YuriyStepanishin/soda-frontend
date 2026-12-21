@@ -75,3 +75,22 @@
   background: var(--soda-surface);
 }
 .actions p { margin: 0; }
+
+.execution { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.execution :is(td,th) { text-align:right; padding:10px 5px; border-bottom:1px solid var(--soda-border); }
+.execution th:first-child { text-align:left; }
+.execution td[data-met='true'] { background:var(--soda-accent-soft); font-weight:700; }
+.panel details { margin-top:12px; }
+.panel summary { cursor:pointer; padding:8px 0; }
+@media (max-width:620px) {
+  .execution thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .execution tbody, .execution { display:block; }
+  .execution tr { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding-top:6px; }
+  .execution th { grid-column:1/-1; border:none; padding:6px 0; }
+  .execution td { text-align:left; padding:5px 1px 9px; font-size:clamp(11px,3.3vw,15px); overflow-wrap:anywhere; }
+  .execution td::before { display:block; color:var(--soda-muted); font-size:11px; margin-bottom:4px; }
+  .execution td:nth-child(2)::before { content:'План'; }
+  .execution td:nth-child(3)::before { content:'Факт'; }
+  .execution td:nth-child(4)::before { content:'%'; }
+  .execution td:nth-child(5)::before { content:'Залишок'; }
+}

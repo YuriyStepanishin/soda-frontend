@@ -152,7 +152,7 @@ export default function HomePage({
     ),
     implementation: (
       <>
-        <path d="M4 20V4h16M8 15l4-4 3 2 5-7" />
+        <path d="M3 21h18M5 17v-4m5 4V9m5 8v-5m-5-7 3 3 7-6" />
       </>
     ),
     'store-check-review': (
@@ -292,7 +292,7 @@ export default function HomePage({
     },
     {
       key: 'plan-targets',
-      label: 'Планові показники',
+      label: activeDatabase === 'laska' ? 'Планування' : 'Планові показники',
       icon: withVersion('/icons/icons_planning.svg'),
       onClick: onOpenPlanTargets,
       visible: (activeDatabase === 'olgatorg' || activeDatabase === 'laska') && canOpenPlanTargets,
@@ -338,22 +338,24 @@ export default function HomePage({
         <section className={styles.grid} aria-label="Розділи SODA">
           {([
             ['orders', 'Замовлення', 'У розробці'],
+            ['implementation', 'Виконання', 'План, факт і активні торгові точки'],
             ['analytics', 'Аналітика', 'Продажі, звіти та показники'],
             ['dictionaries', 'Довідники', 'Товари, маршрути, обладнання і прайс'],
             ['receivables', 'Дебіторка', 'Заборгованість та накладні'],
             ['photos', 'Фотозвіт', 'Створення, галерея та перевірки'],
             ['calendar', 'Мій календар', onOpenCalendar ? 'Маршрут і торгові точки на день' : 'У розробці'],
-          ] as const).map(([key, label, description]) => (
+          ] as const).filter(([key]) => key !== 'implementation' || (activeDatabase === 'laska' && canOpenImplementation)).map(([key, label, description]) => (
             <button key={key} type="button" className={styles.card}
               disabled={key === 'receivables' && !canOpenReceivables}
               onClick={() => {
                 setSection('home');
-                if (key === 'receivables') onOpenReceivables();
+                if (key === 'implementation') onOpenImplementation();
+                else if (key === 'receivables') onOpenReceivables();
                 else if (key === 'calendar' && onOpenCalendar) onOpenCalendar();
                 else if (key === 'dictionaries') onOpenDictionaries();
                 else window.dispatchEvent(new CustomEvent('soda:open-section', { detail: ({ analytics: 'Аналітика', photos: 'Фотозвіт', orders: 'Замовлення', calendar: 'Мій календар' } as Record<string,string>)[key] }));
               }}>
-              <span className={styles.iconWrap}>{renderIcon(key === 'receivables' ? 'receivables' : key === 'dictionaries' ? 'dictionaries' : key === 'photos' ? 'gallery' : key === 'analytics' ? 'sales' : key === 'calendar' ? 'sales-by-days' : 'dictionaries')}</span>
+              <span className={styles.iconWrap}>{renderIcon(key === 'implementation' ? 'implementation' : key === 'receivables' ? 'receivables' : key === 'dictionaries' ? 'dictionaries' : key === 'photos' ? 'gallery' : key === 'analytics' ? 'sales' : key === 'calendar' ? 'sales-by-days' : 'dictionaries')}</span>
               <span className={styles.cardCopy}><strong>{label}</strong><small>{description}</small></span>
               <span className={styles.arrow} aria-hidden="true">›</span>
             </button>
