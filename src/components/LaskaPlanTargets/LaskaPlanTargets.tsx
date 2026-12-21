@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPutJson } from '../../api/client';
 import styles from './LaskaPlanTargets.module.css';
@@ -17,6 +17,7 @@ type Plan = {
   id: string;
   label: string;
   scope: string;
+  bonusMode: 'kpi' | 'percent';
   bonus: number | null;
   metric: Metric;
   threshold: number;
@@ -67,11 +68,14 @@ function Editor({ canEdit }: { canEdit: boolean }) {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [department, setDepartment] = useState('');
-  const plansHeading = useRef<HTMLHeadingElement>(null);
-  const agentSectionId = useId();
-  const selectedPlan = draft.find(row => row.id === selectedId);
+  const [focusId, setFocusId] = useState('');
+  const [editing, edit] = useState<Plan | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (editing && !dialog.current?.open) dialog.current?.showModal();
+    if (!editing) dialog.current?.close();
+  }, [editing]);
   const agents = useQuery({
     queryKey: ['laska-plan-agents', 'territories'],
     queryFn: ({ signal }) =>
@@ -88,17 +92,34 @@ function Editor({ canEdit }: { canEdit: boolean }) {
       if (plans.data.rates) setRates(plans.data.rates);
     }
   }, [plans.data, dirty]);
-  useEffect(() => {
-    if (selectedId) plansHeading.current?.focus();
-  }, [selectedId]);
 
-  const agentRows = (agents.data?.rows ?? []).map(agent => ({
-    ...agent,
-    key: agent.code || agent.name,
-    department: agent.department || 'Без відділу',
+  const readOnlyRows = [...new Set(draft.flatMap(p => Object.keys(p.agentPlans)))].map(name =>
+    ({ name, department: '', code: null, title: null }));
+  const agentRows = (canEdit ? agents.data?.rows ?? [] : readOnlyRows).map(agent => ({
+    ...agent, key: agent.code || agent.name, department: agent.department || 'Без відділу',
   }));
-  const departments = [...new Set(agentRows.map(agent => agent.department))];
+  const departments = [...new Set(agentRows.map(agent => agent.department))].sort();
   const visibleAgents = agentRows.filter(agent => !department || agent.department === department);
+  const focus = draft.find(p => p.id === focusId) ?? draft[0];
+  const pairScope = (scope: string) => scope === 'LIMO · 4 види вареників' ? 'LIMO' : scope;
+  const focused = (p: Plan) => p.id === focus?.id || Boolean(p.scope && focus && pairScope(p.scope) === pairScope(focus.scope));
+  function value(p: Plan, a: Agent) {
+    return p.agentPlans[a.code || a.name] ?? p.agentPlans[a.name];
+  }
+  function total(p: Plan, list: Agent[]) {
+    const entries = list.map(a => value(p,a)).filter(n => n != null);
+    return entries.length ? format.format(entries.reduce((sum,n) => sum+n,0)) : '—';
+  }
+  function applyColumn(p: Plan) {
+    const next = draft.filter(x => x.id !== p.id);
+    next.splice(Math.max(0,p.displayOrder - 1), 0, p);
+    setDraft(next.map((x,i) => ({...x, displayOrder: i+1})));
+    setFocusId(p.id); setDirty(true); setMessage(''); edit(null);
+  }
+  function add() {
+    edit({ id: crypto.randomUUID(), label: '', scope: '', bonus: null, bonusMode:'kpi',
+      metric: 'kg', threshold: 0, brand: '', displayOrder: draft.length+1, agentPlans: {} });
+  }
   function update(id: string, patch: Partial<Plan>) {
     setDirty(true);
     setMessage('');
@@ -106,31 +127,6 @@ function Editor({ canEdit }: { canEdit: boolean }) {
       rows.map(row => (row.id === id ? { ...row, ...patch } : row))
     );
   }
-  function add() {
-    setDirty(true);
-    setMessage('');
-    setDraft(rows => [
-      ...rows,
-      {
-        id: crypto.randomUUID(),
-        label: 'Новий показник',
-        scope: '',
-        bonus: null,
-        metric: 'tt_from_x',
-        threshold: 5000,
-        brand: '',
-        displayOrder: rows.length + 1,
-        agentPlans: {},
-      },
-    ]);
-  }
-  function remove(id: string) {
-    if (selectedId === id) setSelectedId(null);
-    setDirty(true);
-    setMessage('');
-    setDraft(rows => rows.filter(row => row.id !== id));
-  }
-
   function updateAgentPlan(plan: Plan, agent: Agent, value: string) {
     const agentPlans = { ...plan.agentPlans };
     const name = agent.code || agent.name;
@@ -169,209 +165,86 @@ function Editor({ canEdit }: { canEdit: boolean }) {
     <section className={styles.page}>
       <h1>Планування · LASKA</h1>
 
-      <section aria-labelledby="laska-indicators-heading" className={styles.panel}>
+      <section className={styles.panel}>
         <div className={styles.sectionHeader}>
-          <h2 id="laska-indicators-heading">1. Показники</h2>
-          {canEdit && plans.data && (
-            <button type="button" disabled={busy} onClick={add}>+ Додати показник</button>
-          )}
+          {canEdit && <label className={styles.department}>Відділ
+            <select value={department} onChange={e => setDepartment(e.target.value)}>
+              <option value="">Усі відділи</option>
+              {departments.map(d => <option key={d}>{d}</option>)}
+            </select>
+          </label>}
+          {canEdit && plans.data && <button disabled={busy} onClick={add}>+ Додати колонку</button>}
         </div>
-        {plans.isLoading && <p>Завантажуємо показники…</p>}
-        {plans.isError && (
-          <p role="alert">
-            Не вдалося отримати показники.{' '}
-            <button type="button" onClick={() => void plans.refetch()}>Повторити</button>
-          </p>
-        )}
-        {plans.isSuccess && !draft.length && <p>Планових показників ще немає.</p>}
-        {draft.length > 0 && (
+        {plans.isLoading || (canEdit && agents.isLoading) ? <p>Завантаження…</p> : null}
+        {(plans.isError || (canEdit && agents.isError)) && <button onClick={() => {
+          void plans.refetch(); if (canEdit) void agents.refetch();
+        }}>Не вдалося завантажити дані. Повторити</button>}
+        {focus && <>
+          <select className={styles.focus} aria-label="Показник" value={focus.id} onChange={e => setFocusId(e.target.value)}>
+            {draft.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
           <div className={styles.tableWrap}>
-            <table className={styles.indicators}>
-              <thead>
-                <tr>
-                  <th scope="col">Назва</th>
-                  <th scope="col">Показник</th>
-                  <th scope="col">Поріг</th>
-                  <th scope="col">Відбір і ТМ</th>
-                  {canEdit && <th scope="col">Ставка KPI, грн</th>}
-                  <th scope="col">Дії</th>
-                </tr>
-              </thead>
-              <tbody>
-                {draft.map(row => (
-                  <tr key={row.id} data-selected={selectedId === row.id}>
-                    <td>
-                      <input
-                        aria-label="Назва показника"
-                        value={row.label}
-                        disabled={!canEdit || busy}
-                        maxLength={160}
-                        onChange={e => update(row.id, { label: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <select
-                        aria-label="Тип показника"
-                        value={row.metric}
-                        disabled={!canEdit || busy}
-                        onChange={e => update(row.id, { metric: e.target.value as Metric })}
-                      >
-                        {Object.entries(metrics).map(([key, label]) => (
-                          <option key={key} value={key}>{label}</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>
-                      <input
-                        aria-label="Поріг"
-                        type="number"
-                        min="0"
-                        step="any"
-                        disabled={!canEdit || busy}
-                        value={row.threshold}
-                        onChange={e => update(row.id, {
-                          threshold: Math.max(0, Number(e.target.value) || 0),
-                        })}
-                      />
-                    </td>
-                    <td>
-                      <select aria-label={'Правило відбору · ' + row.label} disabled={!canEdit || busy}
-                        value={row.scope} onChange={e => update(row.id, { scope: e.target.value })}>
-                        <option value="">Усі товари</option>
-                        {(plans.data?.scopes ?? []).map(scope => <option key={scope}>{scope}</option>)}
-                      </select>
-                      <input
-                        aria-label="Торгова марка"
-                        value={row.brand}
-                        disabled={!canEdit || busy}
-                        placeholder="Усі ТМ"
-                        onChange={e => update(row.id, { brand: e.target.value })}
-                      />
-                    </td>
-                    {canEdit && <td>
-                      <input aria-label={'Ставка KPI · ' + row.label} type="number" inputMode="decimal"
-                        min="0" step="0.01" placeholder="—" disabled={busy} value={row.bonus ?? ''}
-                        onChange={e => update(row.id, { bonus: e.target.value === '' ? null : Number(e.target.value) })} />
-                    </td>}
-                    <td>
-                      <div className={styles.rowActions}>
-                        <button
-                          type="button"
-                          aria-pressed={selectedId === row.id}
-                          aria-controls={agentSectionId}
-                          aria-label={['Плани ПТТ і ТП', row.label || metrics[row.metric]].join(' · ')}
-                          onClick={() => {
-                            if (selectedId === row.id) plansHeading.current?.focus();
-                            else setSelectedId(row.id);
-                          }}
-                        >
-                          Плани ПТТ і ТП
-                        </button>
-                        {canEdit && (
-                          <button
-                            type="button"
-                            className={styles.remove}
-                            disabled={busy || draft.length === 1}
-                            aria-label={['Видалити показник', row.label || metrics[row.metric]].join(' · ')}
-                            onClick={() => remove(row.id)} title="Залиште хоча б один показник для збереження ставок"
-                          >
-                            Видалити
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+            <table className={styles.matrix}>
+              <thead><tr><th>ПТТ · торговий</th>
+                {draft.map(p => <th data-focus={focused(p)} key={p.id}>
+                  {canEdit ? <button disabled={busy} onClick={() => edit({...p})} aria-label={'Редагувати ' + p.label}>
+                    {p.metric === 'tt' && p.scope ? 'АКБ · ' + pairScope(p.scope) : p.label} ✎
+                  </button> : p.label}
+                  <small>{planUnits[p.metric]}{canEdit && p.bonus ? ' · ' + fmt(p.bonus) + (p.bonusMode === 'percent' ? '%' : ' грн') : ''}</small>
+                </th>)}
+              </tr></thead>
+              {departments.filter(d => !department || d === department).map(d => {
+                const group = visibleAgents.filter(a => a.department === d);
+                return <tbody key={d}>
+                  {canEdit && <tr className={styles.subtotal}><th>{d}</th>
+                    {draft.map(p => <td key={p.id} data-focus={focused(p)}>{total(p, group)}</td>)}
+                  </tr>}
+                  {group.map(a => <tr key={a.key}><th scope="row">{a.code && <small>{a.code}</small>}{a.name || 'Без ТП'}</th>
+                    {draft.map(p => <td key={p.id} data-focus={focused(p)}>
+                      {canEdit ? <input type="number" aria-label={[p.label,a.key].join(' · ')}
+                        min="0" step="any" inputMode="decimal" placeholder="—" disabled={busy}
+                        value={value(p,a) ?? ''} onChange={e => updateAgentPlan(p,a,e.target.value)} />
+                        : fmt(value(p,a))}
+                    </td>)}
+                  </tr>)}
+                </tbody>;
+              })}
+              <tfoot><tr><th>Разом</th>{draft.map(p => <td key={p.id} data-focus={focused(p)}>{total(p,visibleAgents)}</td>)}</tr></tfoot>
             </table>
           </div>
-        )}
+          {canEdit && <p className={styles.note}>Натисніть назву колонки, щоб змінити її налаштування. Підсумки АКБ — сума планів по ТП.</p>}
+        </>}
       </section>
-
-      <section
-        id={agentSectionId}
-        aria-labelledby="laska-agent-plans-heading"
-        className={styles.panel}
-        hidden={!selectedPlan}
-      >
-        <h2 id="laska-agent-plans-heading" ref={plansHeading} tabIndex={-1}>
-          2. Території та торгові представники
-        </h2>
-        {selectedPlan && (
-          <>
-            <div className={styles.sectionHeader}>
-              <p>
-                Обраний показник — <strong>{selectedPlan.label || metrics[selectedPlan.metric]}</strong>
-              </p>
-              {canEdit && (
-                <label className={styles.department}>
-                  Відділ
-                  <select value={department} onChange={e => setDepartment(e.target.value)}>
-                    <option value="">Усі відділи</option>
-                    {departments.map(name => <option key={name}>{name}</option>)}
-                  </select>
-                </label>
-              )}
-            </div>
-            {canEdit && agents.isSuccess && (
-              <p>ПТТ — {visibleAgents.filter(a => a.code).length} · ТП — {new Set(visibleAgents.map(a => a.name).filter(Boolean)).size}. Продажі за 28 днів, без каси. Усі ПТТ залишаються у списку.</p>
-            )}
-            {canEdit && agents.isLoading && <p>Завантажуємо торгових представників…</p>}
-            {canEdit && agents.isError && (
-              <p role="alert">
-                Не вдалося отримати список ТП.{' '}
-                <button type="button" onClick={() => void agents.refetch()}>Повторити</button>
-              </p>
-            )}
-            {canEdit && agents.isSuccess && !visibleAgents.length && (
-              <p>У цьому списку немає торгових представників.</p>
-            )}
-            {(!canEdit || visibleAgents.length > 0) && (
-              <table className={styles.agentPlans}>
-                <thead>
-                  <tr>
-                    <th scope="col">ПТТ / торговий представник</th>
-                    <th scope="col">План, {planUnits[selectedPlan.metric]}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {canEdit ? visibleAgents.map(agent => (
-                    <tr key={agent.key}>
-                      <th scope="row">
-                        <strong>{agent.code || 'Без ПТТ'}</strong> · {agent.name || 'Без активного ТП'}
-                        {agent.title && <small>{agent.title}</small>}
-                        {!department && <small>{agent.department}</small>}
-                      </th>
-                      <td>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          inputMode="decimal"
-                          disabled={busy}
-                          aria-label={['План', agent.key, agent.name].join(' · ')}
-                          placeholder="Ввести план"
-                          value={selectedPlan.agentPlans[agent.key] ?? selectedPlan.agentPlans[agent.name] ?? ''}
-                          onChange={e => updateAgentPlan(selectedPlan, agent, e.target.value)}
-                        />
-                      </td>
-                    </tr>
-                  )) : Object.entries(selectedPlan.agentPlans).map(([name, value]) => (
-                    <tr key={name}>
-                      <th scope="row">{name}</th>
-                      <td>{value.toLocaleString('uk-UA')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            {!canEdit && !Object.keys(selectedPlan.agentPlans).length && (
-              <p>Плани для цього показника ще не задано.</p>
-            )}
-          </>
-        )}
-      </section>
-
+      {canEdit && <dialog ref={dialog} onCancel={() => edit(null)} className={styles.dialog}>
+        {editing && <form onSubmit={e => { e.preventDefault(); applyColumn(editing); }}>
+          <h2>{draft.some(p => p.id === editing.id) ? 'Редагування колонки' : 'Нова колонка'}</h2>
+          <label>Назва<input required maxLength={160} value={editing.label} onChange={e => edit({...editing,label:e.target.value})}/></label>
+          <label>Номер колонки<input required type="number" min="1" max={draft.length + (draft.some(p => p.id === editing.id) ? 0 : 1)} value={editing.displayOrder || ''} onChange={e => edit({...editing,displayOrder:Number(e.target.value)})}/></label>
+          <label>Відбір товарів<select value={editing.scope} onChange={e => edit({...editing,scope:e.target.value})}>
+            <option value="">Усі товари</option>{plans.data?.scopes.map(s => <option key={s}>{s}</option>)}
+          </select></label>
+          <label>Торгова марка<input placeholder="Усі ТМ" maxLength={160} value={editing.brand} onChange={e => edit({...editing,brand:e.target.value})}/></label>
+          <label>Показник<select value={editing.metric} onChange={e => edit({...editing,metric:e.target.value as Metric})}>
+            {Object.entries(metrics).map(([m,label]) => <option key={m} value={m}>{label}</option>)}
+          </select></label>
+          {editing.metric.startsWith('tt_from') && <label>Поріг<input type="number" min="0" step="any" value={editing.threshold} onChange={e => edit({...editing,threshold:Number(e.target.value)})}/></label>}
+          <label>Розрахунок бонусу<select value={editing.bonusMode} onChange={e => edit({...editing,bonus:null,bonusMode:e.target.value as Plan['bonusMode']})}>
+            <option value="kpi">Ставка KPI, грн</option><option value="percent">% від суми продажів</option>
+          </select></label>
+          <label>Ставка, {editing.bonusMode === 'percent' ? '%' : 'грн'}<input type="number" inputMode="decimal" min="0" step="0.01"
+            max={editing.bonusMode === 'percent' ? 100 : undefined} value={editing.bonus ?? ''} placeholder="Без бонусу"
+            onChange={e => edit({...editing,bonus:e.target.value === '' ? null : Number(e.target.value)})}/></label>
+          <div className={styles.rowActions}>
+            <button type="submit" disabled={!editing.label.trim()}>Застосувати</button>
+            <button type="button" onClick={() => edit(null)}>Скасувати</button>
+            {draft.length > 1 && draft.some(p => p.id === editing.id) && <button type="button" className={styles.remove} onClick={() => {
+              if (!window.confirm('Видалити колонку та її плани?')) return;
+              setDraft(draft.filter(p => p.id !== editing.id).map((p,i) => ({...p,displayOrder:i+1})));
+              edit(null); setDirty(true); setMessage('');
+            }}>Видалити</button>}
+          </div>
+        </form>}
+      </dialog>}
       {canEdit && plans.data?.rates && (
         <section className={styles.panel}>
           <h2>Відсотки від обороту</h2>
@@ -404,7 +277,7 @@ function Editor({ canEdit }: { canEdit: boolean }) {
       {canEdit && plans.data && (
         <footer className={styles.actions}>
           <button type="button" disabled={!dirty || busy || !agents.isSuccess || !plans.data.rates || !draft.length} onClick={() => void save()}>
-            {busy ? 'Зберігаємо…' : 'Зберегти плани'}
+            {busy ? 'Зберігаємо…' : 'Зберегти всі'}
           </button>
           {message && <p role="status">{message}</p>}
         </footer>
@@ -413,27 +286,105 @@ function Editor({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-type Fact = Pick<Plan, 'id' | 'label' | 'metric'> & { target: number; actual: number | null };
-type Report = { options: Agent[]; selected: string; facts: Fact[] };
+type Fact = Pick<Plan, 'id' | 'label' | 'metric' | 'scope' | 'bonusMode'> & {
+  target: number; actual: number | null; bonus?: number | null; revenue?: number | null;
+};
+type Report = {
+  options: Agent[]; selected: string; facts: Fact[]; latest: string | null;
+  turnover: number | null; rate: number | null; financial: boolean;
+};
 const format = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
+const money = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = (value?: number | null) => value == null ? '—' : format.format(value);
+const uah = (value?: number | null) => value == null ? '—' : money.format(value);
+const ratio = (f?: Fact) => !f || f.target <= 0 || f.actual == null ? null : f.actual / f.target;
+const gap = (f?: Fact) => !f || f.actual == null ? null : Math.max(0, f.target - f.actual);
 
-export function ExecutionTable({ facts }: { facts: Fact[] }) {
-  return <div className={styles.tableWrap}>
-    <table className={styles.execution}>
-      <thead><tr>{['Показник', 'План', 'Факт', '%', 'Залишок'].map(title =>
-        <th key={title} scope="col">{title}</th>)}</tr></thead>
-      <tbody>{facts.map(({ id, label, metric, target, actual }) => {
-        const percent = actual !== null && target > 0 ? actual / target * 100 : null;
-        return <tr key={id}>
-          <th scope="row">{label} <small>({planUnits[metric]})</small></th>
-          <td>{format.format(target)}</td>
-          <td>{actual === null ? '—' : format.format(actual)}</td>
-          <td data-met={percent !== null && percent >= 100}>{percent === null ? '—' : (percent >= 100 ? '✓ ' : '') + format.format(percent) + '%'}</td>
-          <td>{actual === null ? '—' : format.format(Math.max(0, target - actual))}</td>
-        </tr>;
-      })}</tbody>
-    </table>
-  </div>;
+function groupFacts(facts: Fact[]) {
+  const used = new Set<string>();
+  const paired = new Map<string, Fact>();
+  for (const f of facts) {
+    if (!f.scope || f.metric.startsWith('tt')) continue;
+    const scope = f.scope === 'LIMO' ? 'LIMO · 4 види вареників' : f.scope;
+    const matches = facts.filter(a => a.scope === scope && a.metric === 'tt' && !used.has(a.id));
+    if (matches.length === 1 && !matches[0].bonus) {
+      used.add(matches[0].id);
+      paired.set(f.id, matches[0]);
+    }
+  }
+  return facts.filter(f => !used.has(f.id)).map(f => {
+    const akb = paired.get(f.id);
+    const progress = ratio(f);
+    const coverage = ratio(akb);
+    const percentMode = f.bonusMode === 'percent';
+    const unit = !percentMode && progress != null && f.bonus != null && akb && akb.target > 0
+      ? f.bonus * progress / akb.target : null;
+    const earned = percentMode
+      ? f.revenue == null || f.bonus == null ? null : f.revenue * f.bonus / 100
+      : f.bonus == null || progress == null || (akb && coverage == null)
+      ? null : f.bonus * progress * (coverage ?? 1);
+    return { f, akb, progress, coverage, unit, earned };
+  });
+}
+
+function Percent({ value }: { value: number | null }) {
+  if (value == null) return <>—</>;
+  return <span className={styles.percent} data-done={value >= 1}>
+    {value >= 1 && '✓ '}{(100 * value).toFixed(1).replace('.', ',')}%
+    <i><b style={{ width: Math.min(100, Math.max(0, value * 100)) + '%' }} /></i>
+  </span>;
+}
+
+export function ExecutionTable({ data }: { data: Report }) {
+  const [view, setView] = useState('Обсяг');
+  const rows = groupFacts(data.facts);
+  const paid = rows.filter(r => r.f.bonus != null && r.f.bonus > 0);
+  const bonus = paid.length && paid.every(r => r.earned != null)
+    ? paid.reduce((sum, r) => sum + (r.earned ?? 0), 0) : null;
+  const sales = data.turnover == null || data.rate == null ? null : data.turnover * data.rate / 100;
+  const total = sales == null || bonus == null ? null : sales + bonus;
+  const views = data.financial ? ['Обсяг', 'АКБ', 'Бонус'] : ['Обсяг', 'АКБ'];
+  return <>
+    {data.financial && <section className={styles.summary} aria-label="Розрахунок винагороди">
+      <div><span>Продажі × {fmt(data.rate)}%</span><strong>{uah(sales)}</strong></div>
+      <div><span>Бонус KPI</span><strong>{uah(bonus)}</strong></div>
+      <div><span>Разом, грн</span><strong>{uah(total)}</strong></div>
+    </section>}
+    <div className={styles.kpiHead}><strong>Продажі й АКБ</strong><span>Оборот {uah(data.turnover)} грн</span></div>
+    <div className={styles.switcher}>{views.map(v => <button key={v} type="button"
+      aria-pressed={view === v} onClick={() => setView(v)}>{v}</button>)}</div>
+    <div className={styles.tableWrap}>
+      <table className={styles.execution} data-view={view} aria-label="Виконання показників">
+        <thead><tr><th scope="col">KPI</th>
+          <th scope="col" colSpan={4} data-part="Обсяг">Обсяг продажів</th>
+          <th scope="col" colSpan={4} data-part="АКБ">Активні ТТ</th>
+          {data.financial && <th scope="col" colSpan={3} data-part="Бонус">Бонус, грн</th>}
+        </tr><tr><th scope="col">Показник</th>
+          {['Обсяг','АКБ'].map(part => ['План','Факт','%','Брак'].map(title =>
+            <th scope="col" key={part+title} data-part={part}>{title}</th>))}
+          {data.financial && ['Ставка','Факт','1 ТТ'].map(title =>
+            <th scope="col" key={title} data-part="Бонус">{title}</th>)}
+        </tr></thead>
+        <tbody>{rows.map(({ f, akb, progress, coverage, unit, earned }) =>
+          <tr key={f.id}>
+            <th scope="row">{f.label}<small>{planUnits[f.metric]}{f.scope === 'LIMO' && akb ? ' · АКБ 4 видів вареників' : ''}</small></th>
+            <td data-part="Обсяг">{fmt(f.target)}</td><td data-part="Обсяг"><b>{fmt(f.actual)}</b></td>
+            <td data-part="Обсяг"><Percent value={progress} /></td>
+            <td data-part="Обсяг">{fmt(gap(f))}</td>
+            <td data-part="АКБ">{fmt(akb?.target)}</td><td data-part="АКБ"><b>{fmt(akb?.actual)}</b></td>
+            <td data-part="АКБ"><Percent value={coverage} /></td>
+            <td data-part="АКБ">{fmt(gap(akb))}</td>
+            {data.financial && <>
+              <td data-part="Бонус">{fmt(f.bonus)}{f.bonusMode === 'percent' && f.bonus != null ? '%' : ''}</td>
+              <td data-part="Бонус"><b>{uah(earned)}</b></td>
+              <td data-part="Бонус">{unit != null && gap(akb) === 0 ? '✓' : uah(unit)}</td>
+            </>}
+          </tr>)}</tbody>
+      </table>
+    </div>
+    {rows.filter(r => r.f.bonusMode === 'percent' && r.f.bonus != null).map(({ f, earned }) =>
+      <p className={styles.note} key={f.id}>{f.label} · {uah(f.revenue)} грн × {fmt(f.bonus)}% = <strong>{uah(earned)} грн</strong></p>)}
+  </>;
 }
 
 function Execution() {
@@ -462,9 +413,11 @@ function Execution() {
             </option>)}
           </select>
         </label>
-        <ExecutionTable facts={data.facts} />
+        {data.latest && <p className={styles.note}>Останній продаж · {data.latest.split('-').reverse().join('.')}</p>}
+        <ExecutionTable data={data} />
         <details><summary>Як рахується виконання</summary>
           <p>Обсяг і АКБ враховують продажі торгового з початку місяця. Відсоток виконання дорівнює факту, поділеному на план, × 100.</p>
+          <p>Бонус KPI = ставка × виконання обсягу × виконання АКБ. Для LIMO бонус розраховується від суми продажу всього бренду без множника АКБ. «1 ТТ» — внесок однієї додаткової точки за поточного обсягу.</p>
           <p>Попереднє правило «Виробництво» за звітами 20.12.2026 охоплює солену й оброблену рибу та соуси ТМ «Кристал». Виключення потребують підтвердження — 00-Х0501073, 00-Х0504037, 00-Х0504144, 00-Х0505002.</p>
         </details>
         {data.facts.some(f => f.actual === null) && <p>«—» означає відсутність даних продажів.</p>}
