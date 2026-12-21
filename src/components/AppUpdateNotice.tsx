@@ -7,7 +7,17 @@ let pending: Promise<boolean> | undefined;
 let lastCheck = 0;
 let notify: ((ready: boolean) => void) | undefined;
 let manualCheck = false;
-let handled: ServiceWorker | null = null;
+// Workbox reloads the page when the user installs an update. Keep the manual
+// choice across that reload, but only for this tab / standalone app session.
+const manualSessionKey = 'soda:manual-update-session';
+let manualSession = false;
+try {
+  manualSession = window.sessionStorage.getItem(manualSessionKey) === '1';
+} catch { /* Storage may be blocked. Keep the in-memory guard. */ }
+
+function backgroundBlocked() {
+  return manualCheck || manualSession || installing;
+}
 let apply: ReturnType<typeof registerSW> | undefined;
 let installing = false;
 
@@ -25,7 +35,7 @@ function waitUntilInstalled(worker: ServiceWorker): Promise<void> {
     };
     const timer = window.setTimeout(() => {
       finish();
-      reject(new Error('Завантаження триває. SODA сповістить, коли оновлення буде готове.'));
+      reject(new Error('Завантаження триває. Повторіть перевірку пізніше.'));
     }, 30000);
     worker.addEventListener('statechange', changed);
     changed();
@@ -42,6 +52,7 @@ async function inspectWorker() {
 }
 
 export async function checkForUpdate(manual = false): Promise<boolean> {
+  if (!manual && backgroundBlocked()) return false;
   if (!('serviceWorker' in navigator) || !navigator.onLine || installing) return false;
   if (!pending) {
     if (!manual && Date.now() - lastCheck < 30000) return false;
@@ -58,7 +69,11 @@ export async function checkForUpdate(manual = false): Promise<boolean> {
     });
   }
   const ready = await pending;
-  if (manual && ready) handled = (await navigator.serviceWorker.getRegistration())?.waiting ?? null;
+  if (manual) {
+    manualSession = true;
+    notify?.(false);
+    try { window.sessionStorage.setItem(manualSessionKey, '1'); } catch { /* In-memory guard remains active. */ }
+  }
   return ready;
 }
 
@@ -98,15 +113,16 @@ export default function AppUpdateNotice() {
       apply = registerSW({
         immediate: true,
         onNeedRefresh() {
-          if (manualCheck || installing) return;
+          if (backgroundBlocked()) return;
           void navigator.serviceWorker.getRegistration().then(reg => {
-            if (!manualCheck && !installing && reg?.waiting && reg.waiting !== handled) notify?.(true);
+            if (!backgroundBlocked() && reg?.waiting) notify?.(true);
           }).catch(() => {});
         },
         onRegisterError(error) { console.warn('SODA: помилка реєстрації', error); },
       });
     }
-    const check = () => { void checkForUpdate().catch(error => console.warn('SODA: помилка перевірки', error)); };
+    if (manualSession) return () => { notify = undefined; };
+    const check = () => { if (!backgroundBlocked()) void checkForUpdate().catch(error => console.warn('SODA: помилка перевірки', error)); };
     const timer = window.setInterval(check, CHECK_INTERVAL_MS);
     const onVisible = () => { if (document.visibilityState === 'visible') check(); };
     window.addEventListener('online', check);
