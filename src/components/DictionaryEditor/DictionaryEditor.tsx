@@ -56,7 +56,7 @@ export default function Dictionaries({
 }) {
   return (
     <section className={styles.main}>
-      <header className={styles.header}><h1>{dictionarySections.find(section => section.id === kind)?.label}</h1></header>
+      {kind !== 'routes' && <header className={styles.header}><h1>{dictionarySections.find(section => section.id === kind)?.label}</h1></header>}
       {kind === 'equipment' && <EquipmentPage email={email} />}
       {kind === 'price' && <PriceDirectory loadPrice={loadPrice} />}
       {(kind === 'products' || kind === 'routes') && <DictionaryEditor key={kind} kind={kind} canEdit={canEdit} showAgentFilter={getUserRole(email) !== 'agent'} />}
@@ -198,9 +198,10 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
     setOutside(false); setPage(1); setRefresh(n => n + 1); setOptionsRetry(n => n + 1);
   }} />;
   return <>
-    {kind === 'routes' && <div className={styles.actions}>
-      <button type="button" onClick={() => setOutside(true)}>Торгові точки поза маршрутом</button>
-    </div>}
+    {kind === 'routes' && <header className={styles.header}>
+      <h1>{dictionarySections.find(section => section.id === kind)?.label}</h1>
+      <button className={styles.outsideButton} type="button" onClick={() => setOutside(true)}>Торгові точки поза маршрутом</button>
+    </header>}
     <div className={styles.tools}><input aria-label="Пошук" placeholder="Пошук за назвою..." value={query} onChange={e => { setQuery(e.target.value); setPage(1); }}/>{canEdit && <button onClick={newEntry}>+ Додати</button>}</div>
     {kind === 'routes' && <label className={styles.seasonalToggle}>
       <input type="checkbox" role="switch" checked={includeSeasonal} onChange={event => {
@@ -355,7 +356,7 @@ function OutsideRoutes({ canEdit, onBack }: { canEdit: boolean; onBack: () => vo
       <button type="button" disabled={saving} onClick={onBack}>‹ Маршрути</button>
       <button type="button" disabled={loading || saving} onClick={() => setRefresh(n => n + 1)}>Оновити</button>
     </div>
-    <h2>Торгові точки поза маршрутом</h2>
+    <h1>Торгові точки поза маршрутом</h1>
     <p>Продажі за останні 10 тижнів · код ТТ відсутній у довіднику</p>
     <div className={styles.tools}><input aria-label="Пошук ТТ" placeholder="Назва, код ТТ або ПТТ" value={search} onChange={e => setSearch(e.target.value)} /></div>
     <div className={styles.filterPanel}><label>Торговий представник
