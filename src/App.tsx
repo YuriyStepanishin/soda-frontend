@@ -17,6 +17,7 @@ const ReceivablesPage = lazy(
   () => import('./components/ReceivablesPage/ReceivablesPage')
 );
 const RouteSalesPage = lazy(() => import('./components/RouteSalesPage/RouteSalesPage'));
+const AbcPage = lazy(() => import('./components/AbcPage/AbcPage'));
 const TerritorySalesPage = lazy(() => import('./components/TerritorySalesPage/TerritorySalesPage'));
 const CalendarPage = lazy(() => import('./components/CalendarPage/CalendarPage'));
 
@@ -122,6 +123,7 @@ export default function App() {
     | 'sales-by-days'
     | 'route-history'
     | 'route-sales'
+    | 'abc'
     | 'territory-sales'
     | 'active-customer-base'
     | 'implementation'
@@ -346,6 +348,9 @@ export default function App() {
   }
 
   function renderPage() {
+    if (page === 'abc' && canUseLaskaTools && canAccess('sales') && email) {
+      return <Suspense fallback={<Loader />}><AbcPage key={email} /></Suspense>;
+    }
     if (page === 'territory-sales' && canUseLaskaTools && email) {
       return <Suspense fallback={<Loader />}><TerritorySalesPage key={email} email={email} /></Suspense>;
     }
@@ -870,6 +875,10 @@ export default function App() {
         }, 'sales'),
     });
   }
+  if (canUseLaskaTools && canAccess('sales')) navigation.push({
+    id: 'abc', label: 'ABC-аналіз', symbol: 'sales', group: 'Аналітика',
+    onClick: () => runProtectedAction(() => { resetToHome(); setPage('abc'); }, 'sales'),
+  });
   if (canUseLaskaTools) navigation.push({
     id: 'route-sales', label: 'Продажі по маршрутах', symbol: 'sales', group: 'Аналітика',
     onClick: () => runProtectedAction(() => { resetToHome(); setPage('route-sales'); }),

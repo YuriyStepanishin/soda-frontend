@@ -6,6 +6,7 @@ const dictionarySprite = `${import.meta.env.BASE_URL}icons/dictionary-sections.s
 
 // Match the pictograms previously shown on the SODA home screen.
 const shapes: Record<string, ReactNode> = {
+  abc: <g transform="scale(.5)" strokeWidth="2.6"><path d="M24 2 45 12.5V34L24 46 3 34V12.5Z M3 12.5 24 23 45 12.5 M24 23V46"/><path strokeWidth="2.35" d="M8 31 13 21.5 18 36 M10 27.5 16 30.5 M30 36V24L35 21.5C40 19 40 25 35 27.5L30 30 35 27.5C40.5 24.75 40.5 30.75 35 33.5Z M29 10C24 6 15 9.5 18 14C20 17 26 17 29 15"/></g>,
   dictionaries: <><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/><path d="M5 8h4M15 8h4M5 12h4M15 12h4"/></>,
   sales: <path d="M4 20V12M10 20V7M16 20v-5M22 20V3"/>,
   'sales-by-days': <path d="M3 3v18h18M7 15l4-5 4 3 5-7"/>,

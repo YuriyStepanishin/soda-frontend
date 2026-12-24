@@ -1,0 +1,36 @@
+.page{max-width:1080px;margin:auto;padding:12px;color:var(--soda-text);font-variant-numeric:tabular-nums}
+.page h2,.tools{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.page section{background:var(--soda-surface);padding:14px;border:1px solid var(--soda-border);border-radius:15px;margin-bottom:12px}
+.page small,.page details,.page label{display:block;color:var(--soda-muted);font-size:13px;overflow-wrap:anywhere}
+.page form,.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-items:end;margin:10px 0}
+.page input,.page select,.page button{min-width:0;max-width:100%;background:var(--soda-control);color:var(--soda-text);padding:9px;border:1px solid var(--soda-border);border-radius:9px;font:inherit;cursor:pointer;min-height:42px}
+.page input,.page select{display:block;width:100%;text-overflow:ellipsis}
+.page .toggle{width:100%;text-align:left;background:none;border:0;padding:0;font-weight:700;min-height:34px}
+.page .primary{background:var(--soda-primary);color:var(--soda-on-accent)}
+.page button:disabled{opacity:.6}
+.page strong{display:block;font-size:24px}
+.page [data-class=A]{--tone:#51dcb7}
+.page [data-class=B]{--tone:#ffcb72}
+.page [data-class=C]{--tone:#baaaff}
+:global([data-theme=light]) .page [data-class=A]{--tone:#007358}
+:global([data-theme=light]) .page [data-class=B]{--tone:#935300}
+:global([data-theme=light]) .page [data-class=C]{--tone:#6436ad}
+.bar{display:flex;height:10px;border-radius:8px;overflow:hidden;margin-top:12px}
+.bar i{background:var(--tone)}
+.page b{color:var(--tone)}
+.cards b{display:block;font-size:17px;margin-bottom:5px}
+.cards button{overflow-wrap:anywhere;align-self:stretch}
+.cards button[aria-pressed=true]{border-color:var(--tone);box-shadow:inset 0 0 0 1px var(--tone)}
+.tools button{white-space:nowrap}
+.page summary{cursor:pointer}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 23% 16% 16%;gap:4px;align-items:center;text-align:right;overflow-wrap:anywhere;padding:11px 0;border-bottom:1px solid var(--soda-border)}
+.row span:first-child{text-align:left}
+@media(max-width:680px){
+.page{padding:6px;font-size:14px}
+.page section{padding:10px}
+.page form{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards{gap:5px}
+.cards button,.cards small,.row{font-size:12px}
+.cards button{padding:9px 3px}
+.cards b{font-size:15px}
+}
