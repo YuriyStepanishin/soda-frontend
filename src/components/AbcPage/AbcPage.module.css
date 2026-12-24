@@ -2,10 +2,10 @@
 .page h2,.tools{display:flex;align-items:center;gap:10px;margin:0 0 12px}
 .page section{background:var(--soda-surface);padding:14px;border:1px solid var(--soda-border);border-radius:15px;margin-bottom:12px}
 .page small,.page details,.page label{display:block;color:var(--soda-muted);font-size:13px;overflow-wrap:anywhere}
-.page form,.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-items:end;margin:10px 0}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-items:end;margin:10px 0}
 .page input,.page select,.page button{min-width:0;max-width:100%;background:var(--soda-control);color:var(--soda-text);padding:9px;border:1px solid var(--soda-border);border-radius:9px;font:inherit;cursor:pointer;min-height:42px}
 .page input,.page select{display:block;width:100%;text-overflow:ellipsis}
-.page .toggle{width:100%;text-align:left;background:none;border:0;padding:0;font-weight:700;min-height:34px}
+.page .toggle{width:100%;text-align:left;background:none;border:0;font-weight:700;min-height:34px}
 .page .primary{background:var(--soda-primary);color:var(--soda-on-accent)}
 .page button:disabled{opacity:.6}
 .page strong{display:block;font-size:24px}
@@ -28,14 +28,48 @@
 @media(max-width:680px){
 .page{padding:6px;font-size:14px}
 .page section{padding:10px}
-.page form{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cards{gap:5px}
 .cards button,.cards small,.row{font-size:12px}
 .cards button{padding:9px 3px}
 .cards b{font-size:15px}
 }
-.page form{align-items:start}
-.page .picker{min-width:0;border:1px solid var(--soda-border);background:var(--soda-control);border-radius:9px;padding:9px}
+.page form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0 12px 12px}
+.page form>small,.actions{grid-column:1/-1}
+.page form>label,.page .picker{min-width:0;padding:9px;background:var(--soda-control);border:1px solid var(--soda-border);border-radius:9px}
+.page form>label input[type=date]{font:inherit;font-size:14px;min-height:0;height:24px;padding:0;border:0;background:transparent}
+.page .filters,.page .start{padding:0}
+.page .start{border:0;background:transparent}
+.start button{width:100%}
+.page .toggle{padding:14px}
+.toggle small{font-weight:400;margin-top:4px}
+.metrics,.actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.metrics{margin-bottom:12px}
+.metrics button,.actions button{font-weight:600;min-height:44px}
+.page .metrics button[aria-pressed=true]{background:var(--soda-primary);color:var(--soda-on-accent)}
+.actions{grid-template-columns:2fr 1fr 1.2fr}
+.page .tools input{flex:1}
+.page .tools button{flex:none}
+.cards button{display:grid;grid-template-rows:auto 1fr auto;align-items:center;gap:4px}
+.cards b{margin:0}
+.row span:not(:first-child){overflow-wrap:anywhere}
+.page .picker summary{min-height:43px}
+.page .picker strong{line-height:24px}
+@media(min-width:900px){
+  .page form{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .page form>label{grid-column:span 2}
+}
+@media(max-width:420px){
+  .page form{padding:0 8px 8px;gap:6px}
+  .page form>label,.page .picker{padding:7px;font-size:12px}
+  .actions,.metrics{gap:5px}
+  .actions button{font-size:13px;padding:6px 3px}
+  .row{grid-template-columns:minmax(0,1fr) 32% 19%}
+}
+@media(max-width:350px){
+  .page form{grid-template-columns:minmax(0,1fr)}
+  .cards b{font-size:13px}
+}
+
 .page .picker strong{font-size:14px;color:var(--soda-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .page .picker[open]{grid-column:1/-1}
 .options{max-height:260px;overflow:auto;overscroll-behavior:contain}
