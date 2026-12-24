@@ -34,3 +34,13 @@
 .cards button{padding:9px 3px}
 .cards b{font-size:15px}
 }
+.page form{align-items:start}
+.page .picker{min-width:0;border:1px solid var(--soda-border);background:var(--soda-control);border-radius:9px;padding:9px}
+.page .picker strong{font-size:14px;color:var(--soda-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.page .picker[open]{grid-column:1/-1}
+.options{max-height:260px;overflow:auto;overscroll-behavior:contain}
+.page .options label{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer;color:var(--soda-text);border-bottom:1px solid var(--soda-border)}
+.page .options input{width:19px;height:19px;min-height:0;flex:none;accent-color:var(--soda-primary)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{overflow-wrap:anywhere}
+.page .chips button[aria-pressed=true]{background:var(--soda-primary);color:var(--soda-on-accent)}

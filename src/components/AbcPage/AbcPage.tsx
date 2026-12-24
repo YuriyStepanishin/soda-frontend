@@ -16,21 +16,56 @@ const modes: Record<string,string> = {
 const units = { amount:'грн', weight:'кг', quantity:'шт' };
 const number = new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2});
 const percent = new Intl.NumberFormat('uk-UA',{style:'percent',maximumFractionDigits:1});
-type Filters = Record<string,string>;
-type Report = { filters: Filters; mode: string; metric: Metric };
+type Filters = {dateFrom:string; dateTo:string; selected:Record<string,string[]>};
+type Report = { filters: Filters; mode: string; metric: Metric; views:string[]; metrics:Metric[] };
 type Options = Record<string,string[]>;
 
 function initial(): Report {
   const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv'}).format(new Date());
-  return { filters:{dateFrom:today.slice(0,8)+'01',dateTo:today}, mode:'product', metric:'amount' };
+  return { filters:{dateFrom:today.slice(0,8)+'01',dateTo:today,selected:{}}, mode:'product', metric:'amount', views:['product'], metrics:['amount'] };
 }
 function query(filters: Filters) {
-  const result: Filters = { abc:'1' };
-  for (const [key,value] of Object.entries(filters)) {
-    if (value) result[key] = ['tm','group','subgroup','product','route'].includes(key)
-      ? JSON.stringify([value]) : value;
+  const result: Record<string,string> = { abc:'1',dateFrom:filters.dateFrom,dateTo:filters.dateTo };
+  for (const [key,values] of Object.entries(filters.selected)) {
+    if (values.length) result[key] = ['agent','department'].includes(key)
+      ? values.join(',') : JSON.stringify(values);
   }
   return result;
+}
+
+function toggleValue<T extends string>(values:T[], value:T) {
+  return values.includes(value) ? values.filter(item=>item!==value) : [...values,value];
+}
+
+function Picker({label, items, selected, update, names, required=false}: {
+  label:string; items:string[]; selected:string[]; update:(items:string[])=>void;
+  names?:Record<string,string>; required?:boolean;
+}) {
+  const [term,setTerm] = useState('');
+  const [size,setSize] = useState(60);
+  const name = (v:string)=>names?.[v] ?? v;
+  const visible = Array.from(new Set([...items,...selected])).filter(v=>
+    name(v).toLowerCase().includes(term.trim().toLowerCase()));
+  return <details className={s.picker}>
+    <summary>{label}<strong>{selected.length>1 ? 'Вибрано — '+selected.length :
+      selected.length ? name(selected[0]) : 'Усі'}</strong></summary>
+    {selected.length>0 && <div className={s.chips}>{selected.map(v=>
+      <button type="button" key={v} disabled={required && selected.length===1}
+        onClick={()=>update(toggleValue(selected,v))}>{name(v)} ×</button>)}</div>}
+    {!required && <button type="button" onClick={()=>update([])}>Очистити вибір</button>}
+    {(items.length>7 || term) && <input type="search" aria-label={'Пошук · '+label}
+      placeholder="Пошук…" value={term} onKeyDown={e=>{if(e.key==='Enter') e.preventDefault();}}
+      onChange={e=>{setTerm(e.target.value);setSize(60);}}/>}
+    <div className={s.options}>
+      {visible.slice(0,size).map(v=><label key={v}>
+        <input type="checkbox" checked={selected.includes(v)}
+          disabled={required && selected.length===1 && selected.includes(v)}
+          onChange={()=>update(toggleValue(selected,v))}/>{name(v)}
+      </label>)}
+      {!visible.length && <small>Немає збігів</small>}
+      {visible.length>size && <button type="button" onClick={()=>setSize(size+60)}>Показати ще</button>}
+    </div>
+  </details>;
 }
 
 export default function AbcPage() {
@@ -41,7 +76,7 @@ export default function AbcPage() {
   const [filterState, setFilterState] = useState('');
   const [rows, setRows] = useState<Sale[]>([]);
   const [status, setStatus] = useState('Завантаження…');
-  const [letter, select] = useState('');
+  const [letters, select] = useState<string[]>([]);
   const [search, find] = useState('');
   const [limit, show] = useState(50);
   const [retry, reload] = useState(0);
@@ -80,13 +115,16 @@ export default function AbcPage() {
     return () => ctrl.abort();
   },[filters,mode,refresh]);
 
-  function change(key:string,value:string) {
-    const next = {...draft.filters,[key]:value};
-    for (const [child] of fields.slice(fields.findIndex(([id]) => id === key)+1)) delete next[child];
-    edit({...draft,filters:next});
+  function change(key:string,values:string[]) {
+    const selected = {...draft.filters.selected,[key]:values};
+    edit({...draft,filters:{...draft.filters,selected}});
+  }
+  function switchView(mode:string,metric:Metric) {
+    apply({...applied,mode,metric});
+    select([]); find(''); show(50);
   }
   const report = useMemo(() => classify(rows,metric),[rows,metric]);
-  const visible = report.ranked.filter(row => (!letter || row.letter === letter)
+  const visible = report.ranked.filter(row => (!letters.length || letters.includes(row.letter))
     && row.label.toLowerCase().includes(search.trim().toLowerCase()));
   const format = (v:number) => number.format(v/100);
   const share = (v:number) => percent.format(report.total ? v/report.total : 0);
@@ -97,34 +135,32 @@ export default function AbcPage() {
       <button className={s.toggle} aria-expanded={open} onClick={() => {
         edit(applied); toggle(!open);
       }}>{open?'▾':'▸'} Фільтри</button>
-      {!open && <small>{[summary,modes[mode],units[metric],...fields.map(([key])=>filters[key])].filter(Boolean).join(' · ')}</small>}
+      {!open && <small>{[summary,modes[mode],units[metric],...fields.map(([key,,label])=>filters.selected[key]?.length ? label+' — '+filters.selected[key].join(', ') : '')].filter(Boolean).join(' · ')}</small>}
       {open && <form onSubmit={event=>{
         event.preventDefault();
         if (!valid || filterState) return;
-        if (draft.metric === metric) refreshReport(refresh+1); apply({...draft}); toggle(false); select(''); find(''); show(50);
+        refreshReport(refresh+1);
+        apply({...draft,mode:draft.views[0],metric:draft.metrics[0]}); toggle(false); select([]); find(''); show(50);
       }}>
-        {['dateFrom','dateTo'].map((key,i)=><label key={key}>{i?'По':'З'}
-          <input type="date" required value={draft.filters[key]} onChange={e=>change(key,e.target.value)}/>
+        {(['dateFrom','dateTo'] as const).map((key,i)=><label key={key}>{i?'По':'З'}
+          <input type="date" required value={draft.filters[key]} onChange={e=>edit({...draft,filters:{...draft.filters,[key]:e.target.value}})}/>
         </label>)}
-        {fields.map(([key,list,label])=><label key={key}>{label}
-          <select disabled={!!filterState || !valid} value={draft.filters[key] || ''} onChange={e=>change(key,e.target.value)}>
-            <option value="">Усі</option>
-            {Array.from(new Set([draft.filters[key],...(options[list] || [])])).filter(Boolean).map(v=>
-              <option value={v} key={v}>{v}</option>)}
-          </select>
-        </label>)}
-        <label>Аналізувати за<select value={draft.mode} onChange={e=>edit({...draft,mode:e.target.value})}>
-          {Object.entries(modes).map(([k,v])=><option key={k} value={k}>{v}</option>)}
-        </select></label>
-        <label>Показник<select value={draft.metric} onChange={e=>edit({...draft,metric:e.target.value as Metric})}>
-          {Object.entries(units).map(([k,v])=><option key={k} value={k}>{v}</option>)}
-        </select></label>
+        {fields.map(([key,list,label])=><Picker key={key} label={label} items={options[list] || []}
+          selected={draft.filters.selected[key] || []} update={values=>change(key,values)}/>)}
+        <Picker label="Аналізувати за" items={Object.keys(modes)} selected={draft.views}
+          names={modes} required update={views=>edit({...draft,views})}/>
+        <Picker label="Показники" items={Object.keys(units)} selected={draft.metrics}
+          names={units} required update={values=>edit({...draft,metrics:values as Metric[]})}/>
         <button className={s.primary} disabled={!valid || !!filterState}>Сформувати</button>
         <button type="button" onClick={()=>edit(initial())}>Скинути</button>
         {!valid ? <small>Перевірте дати</small> : filterState && <small>{filterState}
           {filterState.startsWith('Не') && <button type="button" onClick={()=>reload(retry+1)}>Повторити</button>}</small>}
       </form>}
     </section>
+    {!open && applied.views.length>1 && <div className={s.chips}>{applied.views.map(v=>
+      <button key={v} aria-pressed={mode===v} onClick={()=>switchView(v,metric)}>{modes[v]}</button>)}</div>}
+    {!open && applied.metrics.length>1 && <div className={s.chips}>{applied.metrics.map(v=>
+      <button key={v} aria-pressed={metric===v} onClick={()=>switchView(mode,v)}>{units[v]}</button>)}</div>}
     {status ? <section role="status">{status} {status.startsWith('Не') &&
       <button onClick={()=>refreshReport(refresh+1)}>Повторити</button>}</section> : <>
     <section>
@@ -135,7 +171,7 @@ export default function AbcPage() {
       {!report.total ? <p>Немає додатних продажів за вибраними умовами.</p> : <>
         <div className={s.bar}>{report.groups.map(g=><i key={g.letter} data-class={g.letter} style={{flex:g.value}}/>)}</div>
         <div className={s.cards}>{report.groups.map(g=><button key={g.letter} data-class={g.letter}
-          aria-pressed={letter===g.letter} onClick={()=>{select(letter===g.letter?'':g.letter);show(50);}}>
+          aria-pressed={letters.includes(g.letter)} onClick={()=>{select(toggleValue(letters,g.letter));show(50);}}>
           <b>{g.letter} {share(g.value)}</b>{format(g.value)} {units[metric]}<small>Позицій — {g.count}</small>
         </button>)}</div>
         <details><summary>Як визначено клас?</summary>За спаданням продажів. A — до 80%, B — до 95%, C — решта.
@@ -143,7 +179,7 @@ export default function AbcPage() {
       </>}
     </section>
     {!!report.total && <section>
-      <div className={s.tools}><button onClick={()=>{select('');find('');show(50);}}>Усі класи</button>
+      <div className={s.tools}><button onClick={()=>{select([]);find('');show(50);}}>Усі класи</button>
         <input type="search" aria-label="Пошук за назвою" placeholder="Пошук за назвою" value={search}
           onChange={e=>{find(e.target.value);show(50);}}/></div>
       <small>Знайдено {visible.length} з {report.ranked.length}</small>
