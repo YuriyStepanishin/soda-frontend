@@ -1,4 +1,4 @@
-export type Metric = 'amount' | 'weight' | 'quantity';
+export type Metric = 'amount' | 'weight' | 'quantity' | 'stores';
 export type Sale = { id: string; label: string } & Record<Metric, number>;
 
 export function classify(rows: Sale[], metric: Metric) {

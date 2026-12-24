@@ -7,13 +7,13 @@ import s from './AbcPage.module.css';
 const fields = [
   ['department','departments','Відділ'], ['agent','agents','Торговий агент'],
   ['route','routes','Маршрут'], ['group','groups','Група'],
-  ['subgroup','subgroups','Підгрупа'], ['tm','brands','ТМ'], ['product','products','Товар'],
+  ['subgroup','subgroups','Підгрупа'], ['tm','brands','ТМ'],
 ] as const;
 const modes: Record<string,string> = {
   product:'Товари', store:'Торгові точки', group:'Групи', subgroup:'Підгрупи',
   brand:'ТМ', agent:'Торгові агенти', department:'Відділи', route:'Маршрути',
 };
-const units = { amount:'грн', weight:'кг', quantity:'шт' };
+const units = { amount:'грн', weight:'кг', quantity:'шт', stores:'АКБ' };
 const number = new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2});
 const percent = new Intl.NumberFormat('uk-UA',{style:'percent',maximumFractionDigits:1});
 type Filters = {dateFrom:string; dateTo:string; selected:Record<string,string[]>};
@@ -52,7 +52,11 @@ function Picker({label, items, selected, update, names, required=false}: {
     {selected.length>0 && <div className={s.chips}>{selected.map(v=>
       <button type="button" key={v} disabled={required && selected.length===1}
         onClick={()=>update(toggleValue(selected,v))}>{name(v)} ×</button>)}</div>}
-    {!required && <button type="button" onClick={()=>update([])}>Очистити вибір</button>}
+    <div className={s.chips}>
+      <button type="button" disabled={!visible.length} onClick={()=>update(term.trim()
+        ? Array.from(new Set([...selected,...visible])) : [...items])}>{term.trim()?'Усі знайдені':'Усі'}</button>
+      <button type="button" onClick={()=>{setTerm('');update(required ? items.slice(0,1) : []);}}>Скинути вибір</button>
+    </div>
     {(items.length>7 || term) && <input type="search" aria-label={'Пошук · '+label}
       placeholder="Пошук…" value={term} onKeyDown={e=>{if(e.key==='Enter') e.preventDefault();}}
       onChange={e=>{setTerm(e.target.value);setSize(60);}}/>}
@@ -73,7 +77,8 @@ export default function AbcPage() {
   const [draft, edit] = useState(applied);
   const [open, toggle] = useState(false);
   const [options, setOptions] = useState<Options>({});
-  const [filterState, setFilterState] = useState('');
+  const [filterState, setFilterState] = useState('Завантаження…');
+  const [activeStores, setActiveStores] = useState(0);
   const [rows, setRows] = useState<Sale[]>([]);
   const [status, setStatus] = useState('Завантаження…');
   const [letters, select] = useState<string[]>([]);
@@ -85,11 +90,11 @@ export default function AbcPage() {
   const [refresh, refreshReport] = useState(0);
 
   useEffect(() => {
-    if (!open || !valid) return;
+    if (!valid) return;
     const ctrl = new AbortController();
     setFilterState('Завантаження…');
     const timer = setTimeout(() => {
-      apiGet<Options>('/api/sales/filters', {authenticated:true,query:query(draft.filters),signal:ctrl.signal})
+      apiGet<Options>('/api/sales/filters', {authenticated:true,query:{...query(draft.filters), compact:'1'},signal:ctrl.signal})
         .then(data => {
           if (ctrl.signal.aborted) return;
           setOptions(data);
@@ -97,18 +102,20 @@ export default function AbcPage() {
         }).catch(() => { if (!ctrl.signal.aborted) setFilterState('Не вдалося завантажити фільтри'); });
     },200);
     return () => {clearTimeout(timer); ctrl.abort();};
-  },[draft.filters,open,valid,retry]);
+  },[draft.filters,valid,retry]);
 
   useEffect(() => {
+    if (!refresh) return;
     const params = {...query(filters),reportBy:mode};
     const ctrl = new AbortController();
     setStatus('Завантаження…');
-    apiGet<{rows:Sale[]}>('/api/sales/report',{authenticated:true,signal:ctrl.signal,query:params})
+    apiGet<{rows:Sale[]; totals:{stores:number}}>('/api/sales/report',{authenticated:true,signal:ctrl.signal,query:params})
       .then(data => {
         if (ctrl.signal.aborted) return;
         if (!Array.isArray(data.rows) || data.rows.some(row =>
           !Object.keys(units).every(k => Number.isSafeInteger(Math.round(Number(row[k as Metric])*100)))
         )) throw new Error();
+        setActiveStores(data.totals.stores);
         setRows(data.rows);
         setStatus('');
       }).catch(() => { if (!ctrl.signal.aborted) setStatus('Не вдалося отримати продажі'); });
@@ -152,7 +159,11 @@ export default function AbcPage() {
         <Picker label="Показники" items={Object.keys(units)} selected={draft.metrics}
           names={units} required update={values=>edit({...draft,metrics:values as Metric[]})}/>
         <button className={s.primary} disabled={!valid || !!filterState}>Сформувати</button>
-        <button type="button" onClick={()=>edit(initial())}>Скинути</button>
+        <div className={s.chips}>
+          <button type="button" onClick={()=>edit({...draft,filters:{...draft.filters,selected:{}},
+            views:Object.keys(modes),metrics:Object.keys(units) as Metric[]})}>Усі</button>
+          <button type="button" onClick={()=>edit(initial())}>Скинути</button>
+        </div>
         {!valid ? <small>Перевірте дати</small> : filterState && <small>{filterState}
           {filterState.startsWith('Не') && <button type="button" onClick={()=>reload(retry+1)}>Повторити</button>}</small>}
       </form>}
@@ -161,20 +172,26 @@ export default function AbcPage() {
       <button key={v} aria-pressed={mode===v} onClick={()=>switchView(v,metric)}>{modes[v]}</button>)}</div>}
     {!open && applied.metrics.length>1 && <div className={s.chips}>{applied.metrics.map(v=>
       <button key={v} aria-pressed={metric===v} onClick={()=>switchView(mode,v)}>{units[v]}</button>)}</div>}
-    {status ? <section role="status">{status} {status.startsWith('Не') &&
+    {!refresh ? (!open && <section><button className={s.primary} disabled={!!filterState}
+      onClick={()=>refreshReport(1)}>Сформувати</button>
+      {filterState && <small>{filterState}</small>}</section>) : open ? null : status ? <section role="status">{status} {status.startsWith('Не') &&
       <button onClick={()=>refreshReport(refresh+1)}>Повторити</button>}</section> : <>
     <section>
-      <small>Продажі за період</small>
-      <strong>{format(report.net)} {units[metric]}</strong>
+      {metric==='stores' ? <>
+        <small>АКБ за період · унікальні ТТ із покупками</small>
+        <strong>{number.format(activeStores)} ТТ</strong>
+        <small>Частки ABC від суми АКБ рядків ({format(report.total)}). Одна ТТ може входити в кілька позицій.</small>
+      </> : <><small>Продажі за період</small>
+      <strong>{format(report.net)} {units[metric]}</strong></>}
       {report.excluded>0 && <small>Поза ABC — {report.excluded} позицій із нульовим або від’ємним підсумком.
         База ABC — {format(report.total)} {units[metric]}.</small>}
       {!report.total ? <p>Немає додатних продажів за вибраними умовами.</p> : <>
         <div className={s.bar}>{report.groups.map(g=><i key={g.letter} data-class={g.letter} style={{flex:g.value}}/>)}</div>
         <div className={s.cards}>{report.groups.map(g=><button key={g.letter} data-class={g.letter}
           aria-pressed={letters.includes(g.letter)} onClick={()=>{select(toggleValue(letters,g.letter));show(50);}}>
-          <b>{g.letter} {share(g.value)}</b>{format(g.value)} {units[metric]}<small>Позицій — {g.count}</small>
+          <b>{g.letter} {share(g.value)}</b>{format(g.value)} {metric==='stores'?'':units[metric]}<small>Позицій — {g.count}</small>
         </button>)}</div>
-        <details><summary>Як визначено клас?</summary>За спаданням продажів. A — до 80%, B — до 95%, C — решта.
+        <details><summary>Як визначено клас?</summary>За спаданням показника. A — до 80%, B — до 95%, C — решта.
           Позиція, що перетинає межу, завершує поточний клас. Пошук і вибір класу не змінюють частки.</details>
       </>}
     </section>
@@ -183,10 +200,10 @@ export default function AbcPage() {
         <input type="search" aria-label="Пошук за назвою" placeholder="Пошук за назвою" value={search}
           onChange={e=>{find(e.target.value);show(50);}}/></div>
       <small>Знайдено {visible.length} з {report.ranked.length}</small>
-      <div className={s.row}><span>{modes[mode]}</span><span>{units[metric]}</span><span>Частка</span><span title="Накопичена частка">Накоп.</span></div>
+      <div className={s.row}><span>{modes[mode]}</span><span>{units[metric]}</span><span>Частка</span></div>
       {visible.slice(0,limit).map(row=><div className={s.row} key={row.id} data-class={row.letter}>
         <span><b>{row.letter}</b> {row.label}</span><span>{format(row.value)}</span>
-        <span>{share(row.value)}</span><span>{share(row.cumulative)}</span></div>)}
+        <span>{share(row.value)}</span></div>)}
       {visible.length>limit && <button onClick={()=>show(limit+50)}>Показати ще</button>}
     </section>}
     </>}
