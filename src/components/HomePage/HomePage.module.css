@@ -149,3 +149,23 @@
 
 
 .subsection{display:grid;gap:18px}.sectionHeader{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.sectionHeader h2{font-size:clamp(18px,2.5vw,24px);margin:0}.backButton{min-height:44px;padding:8px 14px;border:1px solid var(--soda-border);border-radius:10px;color:var(--soda-text);background:var(--soda-control);cursor:pointer}.placeholder{padding:28px;border:1px dashed var(--soda-border);border-radius:12px;text-align:center;color:var(--soda-muted)}.card:disabled{opacity:.55;cursor:not-allowed}
+
+.go{width:min(100%,620px);margin:auto;display:flex;flex-direction:column;gap:9px;min-height:calc(100dvh - 108px);padding-bottom:env(safe-area-inset-bottom)}
+.go button{font-weight:700;cursor:pointer}
+.line,.row{display:flex;align-items:center;justify-content:space-between}
+.line{font-size:14px;padding:6px 0}
+.total{padding:8px 0 12px;text-align:left;font-size:18px;border:0;background:none;color:inherit}
+.total strong{display:block;font-size:clamp(28px,9vw,46px);letter-spacing:-.04em;overflow-wrap:anywhere}
+.row{background:var(--soda-surface);border:1px solid var(--soda-border);color:inherit;justify-content:flex-start;flex-wrap:wrap;gap:7px 12px;padding:13px;border-radius:15px;font-size:16px}
+.row b{margin-left:auto}
+.go svg{color:var(--go)}
+.row progress{appearance:none;width:calc(100% - 40px);margin-left:40px;height:10px;border-radius:10px;overflow:hidden}
+.row progress::-webkit-progress-bar{background:var(--soda-border)}
+.row progress::-webkit-progress-value{background:var(--go);border-radius:10px}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin:6px 0 12px}
+.quick button,.dock button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:inherit;background:var(--tile);border:none;border-radius:16px;min-height:clamp(77px,11dvh,108px)}
+.dock{margin-top:auto;display:flex;gap:3px;border-top:1px solid var(--soda-border);padding-top:8px}
+.dock button{flex:1;background:none;font-size:12px;min-height:58px;padding:4px 0}
+.dock svg{width:22px;height:22px;color:inherit}
+.dock [aria-current],.dock [aria-expanded=true]{background:#006f6b;color:white}
+@media(max-width:700px){.container{padding:10px 12px;min-height:auto}}

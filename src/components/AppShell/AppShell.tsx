@@ -281,7 +281,7 @@ export default function AppShell({
           </nav>
         )}
         <div className={styles.heading}>
-          <strong>{title}</strong>
+          <strong>{isHome ? <>SODA <span style={{color:'var(--go)'}}>GO</span></> : title}</strong>
           <small>{tenant ? tenant.toUpperCase() : 'SODA GO'}</small>
         </div>
         {photoPercent !== null && (

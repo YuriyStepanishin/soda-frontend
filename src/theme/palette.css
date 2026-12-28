@@ -25,3 +25,10 @@
   --soda-field-bg: #fff; --soda-field-text: #142437; --soda-field-border: #b4c4d4; --soda-field-placeholder: #51647c;
   --soda-data-heading: #e7f4eb; --soda-chart: #006caa; --soda-chart-soft: #d6f2e2;
 }
+
+:root,:root[data-theme='dark']{
+ --go:#05eeee;--tile:#193752;--gold:#ffbf38;--soda-bg:#06192b;--soda-nav:#081b2f;--soda-control:#193752;--soda-surface:#122b40;--soda-border:#2b4962;--soda-accent-text:var(--go);--soda-accent:#007572;--soda-primary:#007572;--soda-accent-soft:#103f49;--soda-error:#ffd078;--soda-error-bg:#453520
+}
+:root[data-theme='light']{
+ --go:#007a74;--tile:#d5efff;--gold:#925600;--soda-bg:#f5faff;--soda-nav:#fff;--soda-surface:#fff;--soda-control:#ecf6ff;--soda-text:#071632;--soda-border:#c5def0;--soda-accent:#00746e;--soda-accent-text:var(--go);--soda-accent-soft:#d2f3f2;--soda-primary:#00746e;--soda-error:#855000;--soda-error-bg:#fff3d7
+}

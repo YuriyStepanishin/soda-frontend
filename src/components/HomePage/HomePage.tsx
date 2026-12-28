@@ -1,3 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
+import { apiGet } from '../../api/client';
+import { salesOfflineScope } from '../../api/salesOffline';
+import { fetchReceivables } from '../../api/receivables';
 import { useState, type ReactNode } from 'react';
 
 import styles from './HomePage.module.css';
@@ -94,6 +98,23 @@ export default function HomePage({
   canOpenStoreCheck,
   canOpenStoreCheckReview,
 }: Props) {
+  const scope = salesOfflineScope();
+  const laska = activeDatabase === 'laska';
+  const report = useQuery({
+    queryKey:['go-execution',scope],
+    enabled:!!scope && laska && canOpenImplementation, staleTime:60000, retry:false,
+    queryFn:({signal})=>apiGet<{turnover:number|null;facts:Array<{scope:string;metric:string;actual:number|null;target:number}>}>('/api/laska/plan-targets/execution?key=',{authenticated:true,signal})
+  });
+  const debts = useQuery({
+    queryKey:['go-debt',scope],
+    enabled:!!scope && laska && canOpenReceivables, staleTime:60000, retry:false,
+    queryFn:({signal})=>fetchReceivables({representatives:[],statuses:[],search:'',page:1},signal)
+  });
+  const facts = report.data?.facts?.filter(f=>!f.scope) ?? [];
+  const plan = facts.find(f=>f.metric==='grn');
+  const percent = plan && plan.target>0 && plan.actual!=null ? Math.round(100*plan.actual/plan.target) : null;
+  const money = (v?:number|null)=>v==null?'—':v.toLocaleString('uk-UA',{maximumFractionDigits:2})+' ₴';
+  const [more,setMore]=useState(false);
   const withVersion = (iconPath: string) => `${iconPath}?v=${__APP_VERSION__}`;
   const [section, setSection] = useState<'home' | 'analytics' | 'photos' | 'orders' | 'calendar'>('home');
 
@@ -335,7 +356,29 @@ export default function HomePage({
   return (
     <div className={styles.container}>
       {section === 'home' ? (
-        <section className={styles.grid} aria-label="Розділи SODA">
+        <div className={styles.go}>
+          <div className={styles.line}><span>Панель продажів</span><span>{new Date().toLocaleDateString('uk-UA',{day:'numeric',month:'long'})}</span></div>
+          {laska && canOpenImplementation && <>
+            <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<strong>{report.isLoading?'…':money(report.data?.turnover)}</strong></button>
+            <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('implementation')}План <b>{percent==null?'—':percent+'%'}</b>
+              {percent!=null && <progress max="100" value={Math.min(100,Math.max(0,percent))}/>}</button>
+            <button className={styles.row} onClick={canOpenActiveCustomerBase?onOpenActiveCustomerBase:onOpenImplementation}>{renderIcon('active-customer-base')}АКБ <b>{facts.find(f=>f.metric==='tt')?.actual ?? '—'}</b></button>
+          </>}
+          {laska && canOpenReceivables && <button className={styles.row} onClick={onOpenReceivables}>{renderIcon('receivables')}Борги 14+ <b style={{color:'var(--gold)'}}>{debts.isLoading?'…':money(debts.data?.totals.overdue)}</b></button>}
+          {(report.isError || debts.isError) && <small>Частина показників недоступна</small>}
+          <div className={styles.quick}>
+            {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('route-history')}Маршрут</button>}
+            <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Фотозвіт'}))}>{renderIcon('gallery')}Фотозвіт</button>
+            <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Аналітика'}))}>{renderIcon('sales')}Аналітика</button>
+            {onOpenCalendar && <button onClick={onOpenCalendar}>{renderIcon('sales-by-days')}Календар</button>}
+          </div>
+          <nav className={styles.dock} aria-label="Швидка навігація">
+            <button aria-current={!more?'page':undefined} onClick={()=>{setMore(false);window.scrollTo(0,0)}}>{renderIcon('dictionaries')}Головна</button>
+            {canOpenSales && <button onClick={onOpenSales}>{renderIcon('sales')}Продажі</button>}
+            {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('active-customer-base')}Клієнти</button>}
+            <button aria-expanded={more} onClick={()=>setMore(!more)}><span>•••</span>Більше</button>
+          </nav>
+          {more && <section className={styles.grid} aria-label="Розділи SODA">
           {([
             ['orders', 'Замовлення', 'У розробці'],
             ['implementation', 'Виконання', 'План, факт і активні торгові точки'],
@@ -360,7 +403,8 @@ export default function HomePage({
               <span className={styles.arrow} aria-hidden="true">›</span>
             </button>
           ))}
-        </section>
+        </section>}
+        </div>
       ) : (
         <section className={styles.subsection} aria-label="Підрозділи SODA">
           <div className={styles.sectionHeader}>
