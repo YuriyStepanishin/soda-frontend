@@ -321,11 +321,13 @@ function groupFacts(facts: Fact[]) {
     const percentMode = f.bonusMode === 'percent';
     const unit = !special && !percentMode && progress != null && f.bonus != null && akb && akb.target > 0
       ? f.bonus * progress / akb.target : null;
+    const remaining = gap(akb);
+    const remainingBonus = unit == null || remaining == null ? null : unit * remaining;
     const earned = percentMode
       ? f.revenue == null || f.bonus == null ? null : f.revenue * f.bonus / 100
       : f.bonus == null || progress == null || (akb && coverage == null)
       ? null : f.bonus * progress * (coverage ?? 1);
-    return { f, special, akb, progress, coverage, unit, earned };
+    return { f, special, akb, progress, coverage, remainingBonus, earned };
   });
 }
 
@@ -364,10 +366,10 @@ export function ExecutionTable({ data }: { data: Report }) {
         </tr><tr><th scope="col">Показник</th>
           {['Обсяг','АКБ'].map(part => ['План','Факт','%','Брак'].map(title =>
             <th scope="col" key={part+title} data-part={part}>{title}</th>))}
-          {data.financial && ['Ставка','Факт','1 ТТ'].map(title =>
+          {data.financial && ['Ставка','Факт','Залишок ТТ'].map(title =>
             <th scope="col" key={title} data-part="Бонус">{title}</th>)}
         </tr></thead>
-        <tbody>{rows.map(({ f, special, akb, progress, coverage, unit, earned }) =>
+        <tbody>{rows.map(({ f, special, akb, progress, coverage, remainingBonus, earned }) =>
           <tr key={f.id}>
             <th scope="row">{special ? 'Вареники LIMO' : f.label}<small>{special ? 'Спецзавдання · АКБ, ТТ' : planUnits[f.metric]}</small></th>
             <td data-part="Обсяг">{special ? "—" : fmt(f.target)}</td><td data-part="Обсяг"><b>{special ? "—" : fmt(f.actual)}</b></td>
@@ -379,7 +381,7 @@ export function ExecutionTable({ data }: { data: Report }) {
             {data.financial && <>
               <td data-part="Бонус">{fmt(f.bonus)}{f.bonusMode === 'percent' && f.bonus != null ? '%' : ''}</td>
               <td data-part="Бонус"><b>{uah(earned)}</b></td>
-              <td data-part="Бонус">{unit != null && gap(akb) === 0 ? '✓' : uah(unit)}</td>
+              <td data-part="Бонус">{remainingBonus != null && gap(akb) === 0 ? '✓' : uah(remainingBonus)}</td>
             </>}
           </tr>)}</tbody>
       </table>
