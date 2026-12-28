@@ -63,3 +63,31 @@ test('all store cards are scheduled without opening them, preserving period and 
     assert.equal(url.searchParams.get('groupingFields'), 'group,subgroup,tm,packing');
   }
 });
+
+test('batching keeps scope/period and reduces 100 requests to four bounded packages', () => {
+  const make = period => historyExports.historyDetailRequests(
+    'https://soda.test/api/sales/route-history?view=stores&asOfDate=2026-12-28&ta=route&department=D&period='+period,
+    Array.from({length:50}, (_, index) => ({code:'TT'+index})));
+  const batches = historyExports.historyDetailBatches([...make('4weeks'), ...make('4months')]);
+  assert.equal(batches.length,4);
+  for(const {url,details} of batches) {
+    const request=new URL(url);
+    assert.equal(request.pathname,'/api/sales/route-history/batch');
+    assert.equal(request.searchParams.get('ta'),'route');
+    assert.equal(request.searchParams.get('department'),'D');
+    assert.equal(request.searchParams.get('storeCodes').split(',').length,25);
+    for(const detail of details) assert.equal(new URL(detail).searchParams.get('period'),request.searchParams.get('period'));
+  }
+});
+test('batch splits into exact existing offline responses, including empty and missing groups', () => {
+  const detailUrls = historyExports.historyDetailRequests('https://soda.test/api/sales/route-history?period=4weeks&view=stores', [{code:'A'},{code:'B'}]);
+  const g = {group:'G',subgroup:'S',tm:'T',packing:'P'};
+  const batch = {success:true,periods:[{key:'2026-12-21'}],catalogItems:[{...g,quantity:0},{...g,group:'G2',quantity:0}],
+    stores:[{code:'A',name:'A',hasHistory:true,items:[{...g,quantity:2}]},{code:'B',name:'B',hasHistory:false,items:[]}]};
+  const split=historyExports.splitHistoryBatch(batch,detailUrls);
+  assert.deepEqual(split.map(x=>x.url),detailUrls);
+  assert.deepEqual(split[0].data.stores[0].items.map(x=>x.quantity),[2,0]);
+  assert.equal(split[1].data.summary.withoutHistory,1);
+  assert.equal(split[1].data.stores[0].items.length,2);
+  assert.throws(()=>historyExports.splitHistoryBatch({...batch,stores:batch.stores.slice(0,1)},detailUrls),/немає торгової точки/);
+});

@@ -1,8 +1,8 @@
 import { apiGet } from './client';
 import { getAuthSession } from './auth';
 import { API_BASE_URL } from './config';
-import { readSalesSettings, saveSalesSettings, savedSalesResponse, savedSalesRequests, salesOfflineScope, setHistorySyncStatus } from './salesOffline';
-import { historyDetailRequests } from '../utils/historyOfflineRequests';
+import { readSalesSettings, saveSalesSettings, savedSalesResponse, savedSalesRequests, salesOfflineScope, setHistorySyncStatus, saveHistoryBatch, clearSalesOffline } from './salesOffline';
+import { historyDetailRequests, historyDetailBatches, splitHistoryBatch, type HistoryBatch } from '../utils/historyOfflineRequests';
 import { refreshSalesQueue } from '../utils/backgroundSalesQueue';
 
 // One daily offline snapshot per authenticated scope. Retry only unfinished snapshots on reconnect.
@@ -13,23 +13,45 @@ export function startBackgroundSalesSync(): () => void {
   let active: AbortController | null = null;
   let stopped = false;
   const dayInKyiv = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  let lastAttemptAt = 0;
+  let lastRevisionCheck = 0;
+  type Revision = { revision: number; since: number };
   const completedToday = () => readSalesSettings<string>('history-sync-complete-day') === dayInKyiv();
   const isCurrent = () => !stopped && salesOfflineScope() === scope && navigator.onLine;
   const run = async () => {
-    if (active || !isCurrent() || completedToday()) return;
+    if (active || !isCurrent() || Date.now() - lastAttemptAt < 30_000) return;
+    const user = getAuthSession()?.user;
+    if (!user) return;
+    const tenant = user.role === 'admin' ? localStorage.getItem('activeTenant') : user.tenant;
+    const history = readSalesSettings<{ department?: string; agent?: string }>('history');
+    const agent = user.role === 'agent' ? user.representative : history?.agent;
+    const date = dayInKyiv();
+    const filterKey = JSON.stringify([date, agent || '', history?.department || '']);
+    const completed = readSalesSettings<string>('history-batch-complete');
+    const prior = readSalesSettings<Revision>('history-batch-revision');
+    const completeKey = (revision: number) => JSON.stringify([filterKey, revision]);
+    if (tenant !== 'laska' && completedToday()) return;
+    if (tenant === 'laska' && prior && completed === completeKey(prior.revision) &&
+        Date.now() - lastRevisionCheck < 60 * 60_000) return;
+    lastAttemptAt = Date.now();
     const controller = new AbortController();
     active = controller;
     try {
       // Validate JWT against the live backend; no secret or token is cached in IndexedDB.
       await apiGet('/api/auth/session', { authenticated: true, signal: controller.signal });
-      // Imports arrive at most once per day: no revision polling during the day.
-      // A new Kyiv calendar day refreshes the snapshot once.
+      // Check revision only on eligible startup/reconnect/foreground, never in
+      // a polling loop. A committed import or dictionary sync advances it.
+      let snapshot = prior;
+      if (tenant === 'laska') {
+        const response = await apiGet<{ success: boolean; revision: number }>('/api/sales/revision', { authenticated: true, signal: controller.signal });
+        if (!isCurrent() || response?.success !== true || !Number.isSafeInteger(response.revision)) return;
+        lastRevisionCheck = Date.now();
+        snapshot = prior?.revision === response.revision ? prior : { revision: response.revision, since: prior ? Date.now() : 0 };
+        saveSalesSettings('history-batch-revision', snapshot);
+        if (completed === completeKey(snapshot.revision)) return;
+      }
       const saved = await savedSalesRequests();
       if (!isCurrent()) return;
-      const user = getAuthSession()?.user;
-      if (!user) return;
-      const date = dayInKyiv();
-      const history = readSalesSettings<{ department?: string; agent?: string }>('history');
       const base = new URL(API_BASE_URL);
       const defaults: URL[] = [];
       const lists: URL[] = [];
@@ -38,23 +60,21 @@ export function startBackgroundSalesSync(): () => void {
         url.searchParams.set('period', period);
         url.searchParams.set('asOfDate', date);
         // Admin tenant is selected separately; derive it from the scoped session.
-        const tenant = user.role === 'admin' ? localStorage.getItem('activeTenant') : user.tenant;
         url.searchParams.set('groupingFields', tenant === 'olgatorg' ? 'tm' : 'group');
         if (tenant === 'laska') url.searchParams.set('view', 'stores');
-        const agent = user.role === 'agent' ? user.representative : history?.agent;
         if (agent) url.searchParams.set('ta', agent);
         if (history?.department) url.searchParams.set('department', history.department);
         defaults.push(url);
         if (tenant === 'laska') lists.push(url);
       }
-      const freshToday = (savedAt: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(savedAt)) === date;
+      const freshToday = (savedAt: number) => savedAt >= (snapshot?.since ?? 0) && savedAt <= Date.now() && new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(savedAt)) === date;
       const requests = [...saved.filter(request => { const path = new URL(request.url).pathname; return path !== '/api/sales/route-history' && !path.startsWith('/api/laska/route-sales'); }).map(request => ({ ...request, savedAt: freshToday(request.savedAt) ? Date.now() : 0 }))];
       for (const url of defaults) {
         if (!lists.includes(url)) requests.unshift({ url: url.toString(), savedAt: 0 });
       }
-      const read = async (url: string, signal: AbortSignal) => {
+      const read = async (url: string, signal: AbortSignal, forceRefresh = false) => {
         const request = new URL(url);
-        return apiGet(`${request.pathname}${request.search}`, { authenticated: true, signal });
+        return apiGet(`${request.pathname}${request.search}`, { authenticated: true, signal, forceRefresh });
       };
       const primaryComplete = await refreshSalesQueue({
         requests, signal: controller.signal, isCurrent,
@@ -63,8 +83,8 @@ export function startBackgroundSalesSync(): () => void {
       });
       // Do not mark a revision complete unless every primary response is on disk.
       const storedPrimary = await savedSalesRequests();
-      const storedPrimaryUrls = new Set(storedPrimary.map(entry => canonicalUrl(entry.url)));
-      const primaryStored = requests.every(entry => storedPrimaryUrls.has(canonicalUrl(entry.url)));
+      const storedPrimaryUrls = new Map(storedPrimary.map(entry => [canonicalUrl(entry.url), entry.savedAt]));
+      const primaryStored = requests.every(entry => freshToday(storedPrimaryUrls.get(canonicalUrl(entry.url)) ?? 0));
       // Discover every store, including cards the user has never opened.
       const details = new Map<string, { url: string; savedAt: number }>();
       const copies = new Map((await savedSalesRequests()).map(entry => [canonicalUrl(entry.url), entry.savedAt]));
@@ -72,33 +92,62 @@ export function startBackgroundSalesSync(): () => void {
         if (!isCurrent() || controller.signal.aborted) return;
         const listKey = canonicalUrl(list.toString());
         const cachedToday = freshToday(copies.get(listKey) ?? 0);
-        const response = ((cachedToday ? await savedSalesResponse<{ data?: { stores: Array<{ code?: string }> }; stores?: Array<{ code?: string }> }>(list.toString(), 31 * 24 * 60 * 60 * 1000) : null) ?? await read(list.toString(), controller.signal)) as { data?: { stores: Array<{ code?: string }> }; stores?: Array<{ code?: string }> };
+        const response = ((cachedToday ? await savedSalesResponse<{ data?: { stores: Array<{ code?: string }> }; stores?: Array<{ code?: string }> }>(list.toString(), 31 * 24 * 60 * 60 * 1000) : null) ?? await read(list.toString(), controller.signal, !cachedToday)) as { data?: { stores: Array<{ code?: string }> }; stores?: Array<{ code?: string }> };
+        const savedList = (await savedSalesRequests()).find(entry => canonicalUrl(entry.url) === listKey);
+        if (!savedList || !freshToday(savedList.savedAt)) throw new Error('Не вдалося оновити список ТТ');
         for (const url of historyDetailRequests(list.toString(), response.data?.stores ?? response.stores ?? [])) {
           const savedAt = copies.get(canonicalUrl(url)) ?? 0;
           details.set(url, { url, savedAt: freshToday(savedAt) ? Date.now() : 0 });
         }
       }
-      if (!history) saveSalesSettings('history', { department: '', agent: '', period: 'weeks', groupingFields: ['group'], asOfDate: date });
-      let completed = [...details.values()].filter(entry => entry.savedAt > 0).length;
+      if (!history && !readSalesSettings('history')) saveSalesSettings('history', { department: '', agent: '', period: 'weeks', groupingFields: ['group'], asOfDate: date });
+      let count = [...details.values()].filter(entry => entry.savedAt > 0).length;
       const update = (running: boolean) => {
-        if (isCurrent()) setHistorySyncStatus({ completed, total: details.size, running, savedAt: Date.now() });
+        if (isCurrent()) setHistorySyncStatus({ completed: count, total: details.size, running, savedAt: Date.now() });
       };
       update(true);
-      const detailsComplete = await refreshSalesQueue({
-        // Missing cards first. Completed cards survive interruption and are skipped on resume.
-        requests: [...details.values()].sort((a, b) => a.savedAt - b.savedAt),
-        signal: controller.signal, isCurrent,
-        read: async (url, signal) => {
-          await read(url, signal);
-          // A full disk must not be reported as a completed offline download.
-          if (!await savedSalesResponse(url)) throw new Error('Не вдалося зберегти історію на пристрої');
-          completed++;
-          update(true);
-        },
-        yieldToForeground: () => new Promise(resolve => window.setTimeout(resolve, 250)),
-      });
-      update(false);
-      if (isCurrent() && primaryComplete && primaryStored && detailsComplete) saveSalesSettings('history-sync-complete-day', date);
+      // All authorized outlets remain available offline. Download up to 25
+      // outlets per query, preserving selected route/agent/department/period.
+      const batches = historyDetailBatches([...details.values()].filter(entry => !entry.savedAt).map(entry => entry.url));
+      let detailsComplete = true;
+      try {
+        for (const batch of batches) {
+          if (!isCurrent() || controller.signal.aborted) { detailsComplete = false; break; }
+          await new Promise(resolve => window.setTimeout(resolve, 250));
+          if (!isCurrent() || controller.signal.aborted) { detailsComplete = false; break; }
+          const batchController = new AbortController();
+          const abort = () => batchController.abort();
+          controller.signal.addEventListener('abort', abort, { once: true });
+          const timeout = window.setTimeout(abort, 90_000);
+          try {
+            const response = await read(batch.url, batchController.signal) as HistoryBatch;
+            await saveHistoryBatch(scope, splitHistoryBatch(response, batch.details), batchController.signal);
+            count += batch.details.length;
+            update(true);
+          } catch (error) {
+            const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 0;
+            if (status === 401 || status === 403) {
+              controller.abort();
+              await clearSalesOffline();
+              detailsComplete = false;
+              break;
+            }
+            if (status === 404) { detailsComplete = false; break; }
+            // Never replace valid history with partial/failed packages. Resume
+            // only missing entries when the device reconnects.
+            detailsComplete = false;
+          } finally {
+            window.clearTimeout(timeout);
+            controller.signal.removeEventListener('abort', abort);
+          }
+        }
+      } finally { update(false); }
+      const finalCopies = new Map((await savedSalesRequests()).map(entry => [canonicalUrl(entry.url), entry.savedAt]));
+      const detailsStored = [...details.keys()].every(url => freshToday(finalCopies.get(canonicalUrl(url)) ?? 0));
+      if (isCurrent() && primaryComplete && primaryStored && detailsComplete && detailsStored) {
+        if (tenant === 'laska' && snapshot) saveSalesSettings('history-batch-complete', completeKey(snapshot.revision));
+        else saveSalesSettings('history-sync-complete-day', date);
+      }
     } catch { /* Background refresh must not interrupt the user's work. */ }
     finally { active = null; }
   };

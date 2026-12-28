@@ -126,6 +126,57 @@ export async function clearSalesOffline(): Promise<void> {
   await db.entries.clear().catch(() => {});
 }
 
+async function pruneCategory(category: 'history' | 'analytics' | 'sales'): Promise<void> {
+  // Avoid scanning the entire offline database after every downloaded store.
+  // Prune periodically while retaining the existing 200MB history budget.
+  if (category === 'analytics' || Date.now() - (lastPruneAt.get(category) ?? 0) >= PRUNE_INTERVAL_MS) {
+    await db.entries.where('savedAt').below(Date.now() - OFFLINE_MAX_AGE).delete();
+    const all: Pick<OfflineEntry, 'key' | 'bytes'>[] = [];
+    await db.entries.orderBy('savedAt').each(item => {
+      try {
+        if (cacheCategory(new URL(item.key.slice(item.scope.length + 1)).pathname) === category) all.push({ key: item.key, bytes: item.bytes });
+      } catch { /* Ignore malformed legacy keys. */ }
+    });
+    const maxBytes = (category === 'history' ? 200 : category === 'analytics' ? 160 : 25) * 1024 * 1024;
+    const maxEntries = category === 'history' ? 10000 : category === 'analytics' ? 200 : 50;
+    let size = all.reduce((sum, item) => sum + item.bytes, 0);
+    let count = all.length;
+    for (const item of all) {
+      if (size <= maxBytes && count <= maxEntries) break;
+      await db.entries.delete(item.key);
+      size -= item.bytes;
+      count--;
+    }
+    lastPruneAt.set(category, Date.now());
+  }
+}
+
+// Save the same exact per-outlet keys consumed by the existing offline reader.
+export async function saveHistoryBatch(
+  scope: string, entries: Array<{ url: string; data: unknown }>, signal: AbortSignal,
+): Promise<void> {
+  const started = generation;
+  const current = () => !signal.aborted && generation === started && salesOfflineScope() === scope;
+  if (!current()) throw new DOMException('Запит скасовано', 'AbortError');
+  const savedAt = Date.now();
+  const records = entries.map(({ url, data }) => {
+    const parsed = new URL(url);
+    if (parsed.origin !== new URL(API_BASE_URL).origin || parsed.pathname !== '/api/sales/route-history' ||
+        parsed.searchParams.get('view') !== 'details') throw new Error('Некоректний ключ історії');
+    parsed.searchParams.sort();
+    const bytes = new Blob([JSON.stringify(data)]).size;
+    if (bytes > 8 * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
+    return { key: `${scope}\n${parsed}`, scope, savedAt, data, bytes };
+  });
+  await db.transaction('rw', db.entries, async () => {
+    if (!current()) throw new DOMException('Запит скасовано', 'AbortError');
+    await db.entries.bulkPut(records);
+    if (!current()) throw new DOMException('Запит скасовано', 'AbortError');
+    await pruneCategory('history');
+  });
+  if (!current()) throw new DOMException('Запит скасовано', 'AbortError');
+}
+
 export async function offlineSalesGet<T>(
   path: string, url: string, headers: Headers, signal: AbortSignal | undefined,
   parse: (response: Response) => Promise<T>, forceRefresh = false,
@@ -141,10 +192,15 @@ export async function offlineSalesGet<T>(
   const key = `${scope}\n${canonicalUrl}`;
   // History is imported at most daily. Reuse today's IndexedDB snapshot for
   // identical parameters instead of issuing repeat online requests.
-  if (pathname === '/api/sales/route-history' && navigator.onLine && !signal?.aborted) {
-    const existing = await db.entries.get(key).catch(() => undefined);
+  if (!forceRefresh && pathname === '/api/sales/route-history' && navigator.onLine && !signal?.aborted) {
+    const exact = await db.entries.get(key).catch(() => undefined);
+    const completeUrl = completeHistoryDetailUrl(url);
+    const complete = completeUrl ? await db.entries.get(`${scope}\n${completeUrl}`).catch(() => undefined) : undefined;
+    const existing = complete && (!exact || complete.savedAt > exact.savedAt) ? complete : exact;
     const kyivDay = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
-    if (existing?.scope === scope && existing.savedAt <= Date.now() && kyivDay(existing.savedAt) === kyivDay(Date.now())) {
+    const minSavedAt = readSalesSettings<{ since: number }>('history-batch-revision')?.since ?? 0;
+    if (isCurrent() && !signal?.aborted && existing?.scope === scope && existing.savedAt >= minSavedAt &&
+        existing.savedAt <= Date.now() && kyivDay(existing.savedAt) === kyivDay(Date.now())) {
       statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
       emit();
       return existing.data as T;
@@ -184,28 +240,7 @@ export async function offlineSalesGet<T>(
         await db.transaction('rw', db.entries, async () => {
           if (!isCurrent()) return;
           await db.entries.put(entry);
-          // Avoid scanning the entire offline database after every downloaded store.
-          // Prune periodically while retaining the existing 200MB history budget.
-          if (category === 'analytics' || Date.now() - (lastPruneAt.get(category) ?? 0) >= PRUNE_INTERVAL_MS) {
-            await db.entries.where('savedAt').below(Date.now() - OFFLINE_MAX_AGE).delete();
-            const all: Pick<OfflineEntry, 'key' | 'bytes'>[] = [];
-            await db.entries.orderBy('savedAt').each(item => {
-              try {
-                if (cacheCategory(new URL(item.key.slice(item.scope.length + 1)).pathname) === category) all.push({ key: item.key, bytes: item.bytes });
-              } catch { /* Ignore malformed legacy keys. */ }
-            });
-            const maxBytes = (category === 'history' ? 200 : category === 'analytics' ? 160 : 25) * 1024 * 1024;
-            const maxEntries = category === 'history' ? 10000 : category === 'analytics' ? 200 : 50;
-            let size = all.reduce((sum, item) => sum + item.bytes, 0);
-            let count = all.length;
-            for (const item of all) {
-              if (size <= maxBytes && count <= maxEntries) break;
-              await db.entries.delete(item.key);
-              size -= item.bytes;
-              count--;
-            }
-            lastPruneAt.set(category, Date.now());
-          }
+          await pruneCategory(category);
         });
       },
     },

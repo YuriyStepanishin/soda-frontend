@@ -256,6 +256,34 @@ test('IndexedDB integration: reload, role/tenant isolation, cancellation and log
     await assert.rejects(historyRead(base + 'missing'), /Немає збережених/);
     await offline.clearSalesOffline();
   });
+  await t.test('batch records survive reload and grouping changes; import revision forces a new read', async () => {
+    await offline.clearSalesOffline();
+    navigator.onLine = true;
+    const scope = offline.salesOfflineScope();
+    const config = '/api/sales/route-history?view=details&period=4weeks&asOfDate=2026-12-28&groupingFields=group,subgroup,tm,packing&storeCode=';
+    const readHistory = request => offline.offlineSalesGet(request, 'https://soda.test'+request, new Headers(), undefined, parse);
+    const controller = new AbortController();
+    const entry = code => ({url:'https://soda.test'+config+code, data:{success:true,stores:[{code,items:[{quantity:7}]}]}});
+    await offline.saveHistoryBatch(scope, [entry('A'),entry('B')],controller.signal);
+    offline = loader()(file);
+    global.fetch = () => assert.fail('same day complete snapshot must not fetch');
+    assert.equal((await readHistory((config+'A').replace('group,subgroup,tm,packing','tm'))).stores[0].items[0].quantity,7);
+    navigator.onLine = false;
+    assert.equal((await readHistory(config+'B')).stores[0].items[0].quantity,7);
+    navigator.onLine = true;
+    const saved = await offline.savedSalesRequests();
+    offline.saveSalesSettings('history-batch-revision',{revision:2,since:Math.max(...saved.map(x=>x.savedAt))+1});
+    global.fetch = async () => new Response(JSON.stringify({success:true,stores:[{code:'A',items:[{quantity:8}]}]}));
+    assert.equal((await readHistory(config+'A')).stores[0].items[0].quantity,8);
+    controller.abort();
+    await assert.rejects(offline.saveHistoryBatch(scope,[entry('C')],controller.signal),{name:'AbortError'});
+    localStorage.setItem('activeTenant','olgatorg');
+    await assert.rejects(offline.saveHistoryBatch(scope,[entry('D')],new AbortController().signal),{name:'AbortError'});
+    localStorage.setItem('activeTenant','laska');
+    navigator.onLine = false;
+    await assert.rejects(readHistory(config+'C'),/Немає збережених/);
+    await offline.clearSalesOffline();
+  });
   await t.test('a real 403 removes IndexedDB copies and never falls back to privileged data', async () => {
     navigator.onLine = true;
     global.fetch = async () => new Response(JSON.stringify({ data: { vmd: 12 } }));
