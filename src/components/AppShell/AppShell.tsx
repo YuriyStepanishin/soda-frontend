@@ -282,7 +282,7 @@ export default function AppShell({
         )}
         <div className={styles.heading}>
           <strong>{title}</strong>
-          <small>{tenant ? tenant.toUpperCase() : 'SODA'}</small>
+          <small>{tenant ? tenant.toUpperCase() : 'SODA GO'}</small>
         </div>
         {photoPercent !== null && (
           <span className={styles.photoProgress} role="status">
@@ -311,7 +311,7 @@ export default function AppShell({
         <nav
           id="soda-section-menu"
           className={styles.sectionMenu}
-          aria-label="Меню SODA"
+          aria-label="Меню SODA GO"
           hidden={!menuOpen}
           aria-hidden={!menuOpen}
         >
@@ -361,7 +361,7 @@ export default function AppShell({
               </span>
             )}
           </div>
-          <div className={styles.menuVersion}>SODA · v{__APP_VERSION__}</div>
+          <div className={styles.menuVersion}>SODA GO · v{__APP_VERSION__}</div>
         </nav>
       </header>
       <div className={styles.workspace}>
@@ -397,7 +397,7 @@ export default function AppShell({
           <nav
             id="soda-sidebar-sections"
             className={styles.sidebarSections}
-            aria-label="Розділи SODA"
+            aria-label="Розділи SODA GO"
           >
             {sections.map((section, index) => {
               const entries = items.filter(
