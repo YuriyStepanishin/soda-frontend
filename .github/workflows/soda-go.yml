@@ -20,7 +20,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - name: Install Android 35 SDK from runner
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - run: |
           npm ci
           npm install --no-save --package-lock=false @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
@@ -41,7 +42,7 @@ jobs:
           sed -i 's|<background android:drawable="[^"]*"|<background android:drawable="@android:color/white"|' "$res"/mipmap-anydpi-v26/ic_launcher*.xml
           cd android
           bash gradlew assembleDebug
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
           cp app/build/outputs/apk/debug/app-debug.apk ../SODA-GO-debug.apk
       - uses: actions/upload-artifact@v4
         with:
