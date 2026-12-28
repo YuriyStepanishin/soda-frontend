@@ -26,7 +26,7 @@ jobs:
           "$manager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - run: |
           npm ci
-          npm install --no-save --package-lock=false @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
+          npm install --no-save @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
           npm run build
           npx --no-install cap add android
           npx --no-install cap sync android
