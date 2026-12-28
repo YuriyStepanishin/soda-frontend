@@ -1,3 +1,4 @@
+import { needs, type Outlet } from '../CalendarPage/routeTasks';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPutJson } from '../../api/client';
@@ -424,18 +425,7 @@ function Execution() {
   </section>;
 }
 
-type Outlet = {
-  name: string;
-  days: string | null;
-  vals: Record<string,[number,number]>;
-};
 const weekdays = ['ПН','ВТ','СР','ЧТ','ПТ','Без дня'];
-function needs(point: Outlet, category: string) {
-  const [history, actual] = point.vals[category] ?? [0,0];
-  const gap = Math.max(0,history/5 - Math.max(0,actual));
-  const amount = category === 'Пресерви' ? Math.ceil(gap) : Math.round(gap*100)/100;
-  return {history,actual,amount};
-}
 function OutletReport({territory}:{territory:string}) {
   const [open,setOpen] = useState(false);
   const [day,setDay] = useState('');

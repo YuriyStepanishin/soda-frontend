@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { tasksFor, type Outlet } from './routeTasks';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { apiGet } from '../../api/client';
 import { getUserRole } from '../../config/userRoles';
 import Modal from '../Navigation/Modal';
@@ -12,6 +13,7 @@ import CalendarStoreCard from './CalendarStoreCard';
 import styles from './CalendarPage.module.css';
 
 type Store = LaskaReportStore & {
+  territory?: string;
   stop_order: number | null;
   locality_name: string | null;
   address: string;
@@ -231,8 +233,32 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
     return total;
   }, { sales: 0, debt: 0 });
   const debtDate = stores[0]?.debt_date;
+  const [onlyTasks, setOnlyTasks] = useState(false);
+  const currentMonth = date.slice(0,7) === markDay.slice(0,7);
+  const territories = currentMonth ? [...new Set(stores.flatMap(s => s.territory ? [s.territory] : []))] : [];
+  const reports = useQueries({ queries: territories.map(territory => ({
+    queryKey: ['laska-execution','outlets',territory,email,markDay],
+    staleTime: 60000, retry: false,
+    queryFn: async ({signal}: {signal: AbortSignal}) => {
+      const report = await apiGet<{outlets: Outlet[]; categories: string[]}>(
+        '/api/laska/plan-targets/execution?outlets=1&key='+encodeURIComponent(territory),
+        {authenticated:true, signal});
+      if (report.outlets.some(o => !o.store_code && o.days)) throw Error('Немає коду ТТ');
+      return report;
+    },
+    select: (report: {outlets: Outlet[]; categories: string[]}) =>
+      new Map(report.outlets.map(o => [o.store_code, tasksFor(o, report.categories)])),
+  })) });
+  const tasks = stores.map(s => s.territory
+    ? reports[territories.indexOf(s.territory)]?.data?.get(s.store_code) : undefined);
+  const taskStores = tasks.filter(t => t?.count).length;
+  const taskCount = tasks.reduce((n,t) => n + (t?.count ?? 0),0);
+  const pending = reports.some(r => r.isPending);
+  const partial = reports.some(r => r.isError) || stores.some(s => !s.territory);
+  const filterTasks = onlyTasks && currentMonth && !pending && !partial;
   const searchWords = storeSearch.trim().toLocaleLowerCase('uk-UA').split(/\s+/).filter(Boolean);
-  const visibleStores = stores.map((store, index) => ({ store, index })).filter(({ store }) => {
+  const visibleStores = stores.map((store, index) => ({ store, index })).filter(({ store, index }) => {
+    if (filterTasks && !tasks[index]?.count) return false;
     const text = [store.store_name, store.store_code, store.locality_name, store.address].join(' ').toLocaleLowerCase('uk-UA');
     return searchWords.every(word => text.includes(word));
   });
@@ -279,6 +305,20 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
           {debtDate && <small>Станом на {debtDate.split('-').reverse().join('.')}</small>}
         </div>
       </div>}
+      {!!stores.length && <section className={styles.taskBar}>
+        <strong>Завдання на день</strong>
+        {!currentMonth ? <span>Виконання доступне за поточний місяць.</span> :
+          pending ? <span>Завантажуємо виконання…</span> : <>
+            {partial ? <span role="status">Частина даних недоступна</span> : <>
+              <b>{taskStores} із {stores.length} ТТ</b>
+              <b>Завдань · {taskCount}</b>
+              <label className={styles.seasonalToggle}><input type="checkbox" checked={onlyTasks}
+                onChange={e => setOnlyTasks(e.target.checked)} />Лише ТТ із завданнями</label>
+            </>}
+            <button type="button" disabled={reports.some(r => r.isFetching)}
+              onClick={() => { if (partial) void data.refetch(); reports.forEach(r => void r.refetch()); }}>Оновити</button>
+          </>}
+      </section>}
       {!weekend && <label className={styles.storeSearch}>
         Пошук торгової точки
         <input type="search" value={storeSearch} onChange={event => updateSettings({ search: event.target.value })}
@@ -294,9 +334,10 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
       {weekend && <p className={styles.empty}><strong>Вихідний</strong> · Маршрути на суботу й неділю не заплановані.</p>}
       {!weekend && !stores.length && (data.isSuccess || (canSelectAgent && filters.isSuccess && !selectedAgent)) &&
         <p className={styles.empty}>На цю дату немає запланованого маршруту.</p>}
-      {!!stores.length && !visibleStores.length && <p className={styles.empty} role="status">Торгових точок за пошуком не знайдено.</p>}
+      {!!stores.length && !visibleStores.length && <p className={styles.empty} role="status">{filterTasks && !taskStores ? 'Відкритих завдань немає.' : 'Торгових точок за пошуком не знайдено.'}</p>}
       {!!visibleStores.length && <div className={styles.stores}>
         {visibleStores.map(({ store, index }) => {
+          const task = tasks[index];
           const open = tooltip === store.id;
           const help = 'calendar-average-' + store.id;
           const address = [...new Set([store.locality_name, store.address].filter(Boolean))].join(' · ');
@@ -304,7 +345,9 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
           return (
             <CalendarStoreCard key={markKey} marked={markedKeys.has(markKey)} onToggle={() => toggleMark(markKey)} heading={<>
                 <span className={styles.stop}>{store.stop_order ?? index + 1}</span>
-                <span><strong>{store.store_name}</strong>{address && <small>{address}</small>}</span>
+                <span><strong>{store.store_name}</strong>
+                  {!!task?.rows.length && <span className={styles.badge} data-done={!task.count}>
+                    {task.count ? 'Завдання · '+task.count : '✓ Виконано'}</span>}{address && <small>{address}</small>}</span>
               </>}>
               <div className={styles.buttons}>
                 <button type="button" className={store.debt > 0 ? styles.hasDebt : undefined}
@@ -324,6 +367,15 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
                   setActive({ action: 'photo', store });
                 }}>Фотозвіт</button>
               </div>
+              {!!task?.rows.length && <section className={styles.taskList}>
+                <strong>До замовлення</strong>
+                {task.rows.map(row => <div key={row.category}>
+                  <span>{row.category}<small>{!row.amount ? '✓ Виконано' : row.actual > 0 ? 'Дозамовлення' : 'Без покупки'}</small></span>
+                  <b data-state={!row.amount ? 'done' : row.actual > 0 ? 'more' : 'missing'}>
+                    {row.amount ? row.amount.toLocaleString('uk-UA') + (row.category === 'Пресерви' ? ' шт' : ' кг') : '✓'}
+                  </b>
+                </div>)}
+              </section>}
               <div className={styles.orders}>
                 <div className={styles.average} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTooltip(null); }}>
                   <button type="button" aria-describedby={help} aria-expanded={open} onClick={() => setTooltip(open ? null : store.id)}>
