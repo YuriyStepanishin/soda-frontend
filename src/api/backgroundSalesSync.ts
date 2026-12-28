@@ -1,3 +1,4 @@
+import {preparePack} from './offlinePack';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { apiGet } from './client';
 import { getAuthSession } from './auth';
@@ -174,7 +175,21 @@ export function startBackgroundSalesSync(): () => void {
     if (!navigator.onLine) active?.abort();
     else if (document.visibilityState === 'visible') start();
   };
-  const manual=()=>{void run(true)};
+  let pack:AbortController|null=null;
+  const manual=()=>{
+    if(pack||!isCurrent())return;
+    const job=new AbortController();
+    pack=job;
+    void (async()=>{
+      try{
+        await apiGet('/api/auth/session',{authenticated:true,signal:job.signal});
+        if(isCurrent() && JSON.parse(scope)[1]==='laska')await preparePack(job.signal,dayInKyiv());
+        if(isCurrent())await run(true);
+      }catch{
+        if(isCurrent())window.dispatchEvent(new CustomEvent('go:sync',{detail:'partial'}));
+      }finally{pack=null}
+    })()
+  };
   window.addEventListener('go:refresh',manual);
   const timer=window.setInterval(()=>{if(document.visibilityState==='visible')start()},3600000);
   const first = window.setTimeout(start, 3000);
@@ -183,6 +198,7 @@ export function startBackgroundSalesSync(): () => void {
   document.addEventListener('visibilitychange', visibility);
   return () => {
     stopped = true;
+    pack?.abort();
     window.clearInterval(timer);
     window.removeEventListener('go:refresh',manual);
     active?.abort();

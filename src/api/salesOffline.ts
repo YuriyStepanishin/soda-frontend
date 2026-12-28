@@ -23,7 +23,18 @@ async function eachEntry(visit: Visitor, scope?: string) {
 export const OFFLINE_SESSION_KEY = 'soda:offline-session';
 let generation = 0;
 const lastPruneAt = new Map<string, number>();
-const cacheCategory = (path: string) => path === '/api/sales/route-history' ? 'history' : path.startsWith('/api/laska/route-sales') ? 'analytics' : 'sales';
+const additional = new Set([
+  '/api/sales','/api/sales/summary','/api/sales/stores','/api/sales/products','/api/sales/compare','/api/sales/dates','/api/sales/hierarchy',
+  '/api/motivation/state','/api/motivation/history',
+  '/api/laska/calendar','/api/laska/calendar/filters','/api/laska/receivables','/api/laska/equipment/stores',
+  '/api/laska/plan-targets','/api/laska/plan-targets/agents','/api/laska/plan-targets/execution',
+  '/api/laska/dictionary/price','/api/laska/photo-reports/stores','/api/laska/photo-reports/filters',
+  '/api/laska/photo-reports/grouped','/api/laska/photo-reports/stats',
+  '/api/admin/dictionaries/routes','/api/admin/dictionaries/products','/api/admin/dictionaries/routes/outside',
+  '/api/admin/dictionaries/products/filters','/api/admin/dictionaries/routes/filters'
+]);
+const extraRead=(path:string)=>additional.has(path)||/^\/api\/laska\/receivables\/invoices\/\d+$/.test(path);
+const cacheCategory = (path: string) => extraRead(path) ? 'sections' : path === '/api/sales/route-history' ? 'history' : path.startsWith('/api/laska/route-sales') ? 'analytics' : 'sales';
 const PRUNE_INTERVAL_MS = 15 * 60 * 1000;
 const statuses = new Map<string, ReadStatus>();
 const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history', '/api/laska/route-sales', '/api/laska/route-sales/groups', '/api/laska/route-sales/territory', '/api/laska/route-sales/territory/filters']);
@@ -135,7 +146,7 @@ export async function clearSalesOffline(): Promise<void> {
   await (android ? serial(() => sqlite.remove()) : db.entries.clear()).catch(() => {});
 }
 
-async function pruneCategory(category: 'history' | 'analytics' | 'sales'): Promise<void> {
+async function pruneCategory(category: 'history' | 'analytics' | 'sales' | 'sections'): Promise<void> {
   // Avoid scanning the entire offline database after every downloaded store.
   // Prune periodically while retaining the existing 200MB history budget.
   if (category === 'analytics' || Date.now() - (lastPruneAt.get(category) ?? 0) >= PRUNE_INTERVAL_MS) {
@@ -147,8 +158,8 @@ async function pruneCategory(category: 'history' | 'analytics' | 'sales'): Promi
         if (cacheCategory(new URL(item.key.slice(item.scope.length + 1)).pathname) === category) all.push({ key: item.key, bytes: item.bytes });
       } catch { /* Ignore malformed legacy keys. */ }
     });
-    const maxBytes = (category === 'history' ? 200 : category === 'analytics' ? 160 : 25) * 1024 * 1024;
-    const maxEntries = category === 'history' ? 10000 : category === 'analytics' ? 200 : 50;
+    const maxBytes = (category === 'sections' ? 128 : category === 'history' ? 200 : category === 'analytics' ? 160 : 25) * 1024 * 1024;
+    const maxEntries = category === "sections" ? 12000 : category === 'history' ? 10000 : category === 'analytics' ? 200 : 50;
     let size = all.reduce((sum, item) => sum + item.bytes, 0);
     let count = all.length;
     for (const item of all) {
@@ -195,12 +206,15 @@ export async function offlineSalesGet<T>(
 ): Promise<T> {
   const scope = salesOfflineScope();
   const pathname = new URL(path, API_BASE_URL).pathname;
-  if (!scope || !paths.has(pathname)) return parse(await fetch(url, { headers, signal }));
+  if (!scope || (!paths.has(pathname) && !(android && extraRead(pathname)))) return parse(await fetch(url, { headers, signal }));
   const category = cacheCategory(pathname);
   const requestGeneration = generation;
   const isCurrent = () => generation === requestGeneration && salesOfflineScope() === scope;
   const canonicalUrl = new URL(url);
   canonicalUrl.searchParams.sort();
+  if (pathname.startsWith('/api/laska/')) {
+    for (const [k,v] of canonicalUrl.searchParams) if(v==='') canonicalUrl.searchParams.delete(k);
+  }
   const key = `${scope}\n${canonicalUrl}`;
   // History is imported at most daily. Reuse today's IndexedDB snapshot for
   // identical parameters instead of issuing repeat online requests.
@@ -236,6 +250,12 @@ export async function offlineSalesGet<T>(
     storage: {
       get: async key => {
         const exact = await getEntry(key);
+        if (extraRead(pathname)) {
+          if (pathname.startsWith('/api/laska/plan-targets') && exact &&
+              new Date(exact.savedAt).toLocaleDateString('uk-UA',{year:'numeric',month:'numeric',timeZone:'Europe/Kyiv'}) !==
+              new Date().toLocaleDateString('uk-UA',{year:'numeric',month:'numeric',timeZone:'Europe/Kyiv'})) return;
+          return exact;
+        }
         const completeUrl = completeHistoryDetailUrl(url);
         const complete = completeUrl ? await getEntry(`${scope}\n${completeUrl}`) : undefined;
         // Same scope, date, store and filters; only grouping fields differ.
@@ -249,7 +269,8 @@ export async function offlineSalesGet<T>(
         else await db.entries.where('scope').equals(scope).delete();
       },
       put: async entry => {
-        if (entry.bytes > (category === 'analytics' ? 96 : 8) * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
+        if (category==='sections' && !isCurrent()) return;
+        if (entry.bytes > (category === 'analytics' ? 96 : category === 'sections' ? 24 : 8) * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
         await write(async () => {
           if (!isCurrent()) return;
           if (android) await sqlite.save([entry]);

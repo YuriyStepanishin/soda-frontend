@@ -111,7 +111,7 @@ function currentEmail(): string {
     return '';
   }
 }
-async function processPhotoOutbox(): Promise<void> {
+export async function processPhotoOutbox(): Promise<void> {
   if (
     outboxRunning ||
     !navigator.onLine ||
@@ -204,7 +204,6 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => void processPhotoOutbox());
   window.addEventListener('focus', () => void processPhotoOutbox());
   window.setInterval(() => void processPhotoOutbox(), 30_000);
-  void processPhotoOutbox();
 }
 const emptyFilters = {
   from: '',
@@ -826,6 +825,13 @@ export default function LaskaPhotoReports({
   const role = getUserRole(email);
   const canDelete = role === 'admin' || role === 'manager';
   const [saved, setSaved] = useState(false);
+  const [online,setOnline] = useState(navigator.onLine);
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine);
+    window.addEventListener('online',update);
+    window.addEventListener('offline',update);
+    return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)};
+  },[]);
   const [filters, setFilters] = useState(emptyFilters);
   const [applied, setApplied] = useState(emptyFilters);
   const [page, setPage] = useState(1);
@@ -1231,6 +1237,7 @@ export default function LaskaPhotoReports({
       )}
       {mode === 'gallery' && (
         <div className={styles.galleryGrid}>
+          {!online && <p>Офлайн · серверні фото доступні з інтернетом</p>}
           {storeCards.map(([key, group]) => (
             <article key={key} className={styles.galleryCard}>
               <button
@@ -1240,9 +1247,9 @@ export default function LaskaPhotoReports({
                   setSelectedStore(key);
                   setSelectedIndex(0);
                 }}
-                aria-label={`Переглянути фото: ${group.name}`}
+                disabled={!online} aria-label={`Переглянути фото: ${group.name}`}
               >
-                {group.photos[0] && (
+                {online && group.photos[0] && (
                   <img
                     src={group.photos[0].url}
                     loading="lazy"
@@ -1271,7 +1278,7 @@ export default function LaskaPhotoReports({
       {mode === 'gallery' &&
         selectedStore &&
         selectedGroup &&
-        selectedPhoto && (
+        online && selectedPhoto && (
           <div
             className={styles.viewer}
             role="presentation"

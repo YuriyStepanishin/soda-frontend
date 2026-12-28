@@ -1,3 +1,5 @@
+import { App as NativeApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RegistrationContext, BackContext, type BackAction, type NavigationControl } from './navigationState';
 import { installAppExitGuard } from '../../utils/appExitGuard';
@@ -27,17 +29,27 @@ export function NavigationProvider({ children, onBack, hasBack, enabled }: { chi
     else fallbackRef.current.onBack();
   }, []);
   useEffect(() => {
-    if (!enabled) return;
-    return installAppExitGuard({
-      onBack: () => {
+    const handleBack = () => {
         const dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1);
         if (dialog) { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return true; }
+        if (!window.dispatchEvent(new Event('go:back-layer',{cancelable:true}))) return true;
         // Legacy report viewers also close before leaving their underlying page.
         const close = [...document.querySelectorAll<HTMLButtonElement>('[data-navigation-close]')].at(-1);
         if (close) { close.click(); return true; }
         if (fallbackRef.current.hasBack || actionRef.current) { runBack(); return true; }
         return false;
-      },
+    };
+    if(Capacitor.getPlatform()==='android'){
+      let active=true;
+      const listener=NativeApp.addListener('backButton',()=>{
+        if(!active)return;
+        if(!handleBack())void NativeApp.minimizeApp();
+      });
+      return ()=>{active=false;void listener.then(h=>h.remove())};
+    }
+    if(!enabled)return;
+    return installAppExitGuard({
+      onBack:handleBack,
       confirmExit: () => new Promise<boolean>(resolve => { pendingExit.current = resolve; setExitRequested(true); }),
     });
   }, [enabled, runBack]);

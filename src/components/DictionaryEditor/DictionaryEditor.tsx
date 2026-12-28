@@ -1,3 +1,5 @@
+import {localCatalog} from '../../api/offlinePack';
+import { apiGet } from '../../api/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { API_BASE_URL, AUTH_TOKEN_KEY } from '../../api/config';
@@ -33,6 +35,7 @@ const fields: Record<Kind, { key: string; label: string }[]> = {
 const routeFields = ['agent_name', 'route_day', 'stop_order', 'store_code', 'store_name', 'is_seasonal'];
 const customProductFields = new Set(['manufacturer', 'tm', 'group_name', 'subgroup']);
 async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  if (method === 'GET') return apiGet<T>(path,{authenticated:true,signal});
   const response = await fetch(new URL(path, API_BASE_URL), {
     method, headers: { Authorization: 'Bearer ' + localStorage.getItem(AUTH_TOKEN_KEY), 'x-tenant-id': 'laska', 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -132,7 +135,8 @@ function DictionaryEditor({ kind, canEdit, showAgentFilter }: { kind: Kind; canE
       setLoadedPage(1);
     }
     try {
-      const result = await request<{ rows: Entry[]; total: number }>(`/api/admin/dictionaries/${kind}?${params}`, 'GET', undefined, signal);
+      const local = await localCatalog(kind,params,signal);
+      const result = local ? {rows:local.rows as Entry[],total:local.total} : await request<{ rows: Entry[]; total: number }>(`/api/admin/dictionaries/${kind}?${params}`, 'GET', undefined, signal);
       if (signal.aborted || scope !== salesOfflineScope()) return;
       if (page === 1) saveSalesSettings(cacheName, result);
       setRows(previous => page === 1 ? result.rows : [...previous, ...result.rows]);

@@ -164,6 +164,10 @@ export default function App() {
       for(const key of ['go-execution','go-debt','laska-execution','laska-calendar'])
         void queryClient.invalidateQueries({queryKey:[key]});
     };
+    if(activeDatabase==='laska') {
+      void import('./components/LaskaPhotoReports/LaskaPhotoReports')
+        .then(mod=>mod.processPhotoOutbox()).catch(()=>{});
+    }
     const stop=startBackgroundSalesSync();
     window.addEventListener('go:new-data',refresh);
     return ()=>{stop();window.removeEventListener('go:new-data',refresh)};

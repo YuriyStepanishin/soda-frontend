@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { android, serial, sqlite } from '../../api/androidSales';
 import { ApiError, apiGet } from '../../api/client';
-import { salesOfflineScope } from '../../api/salesOffline';
+import { salesOfflineScope, getSalesReadStatuses } from '../../api/salesOffline';
 import { fetchReceivables } from '../../api/receivables';
 import { useState, type ReactNode } from 'react';
 
@@ -16,6 +16,8 @@ async function snapshot<T>(scope:string|null, name:string, signal:AbortSignal, r
   try {
     if (!navigator.onLine) throw new TypeError('Офлайн');
     const value = await read();
+    const source=getSalesReadStatuses([name==='execution'?'/api/laska/plan-targets/execution':'/api/laska/receivables'])[0];
+    if(source?.source==='device')return {value,savedAt:source.savedAt,local:true};
     const savedAt = Date.now();
     if (android && scope && current()) {
       await serial(async()=>{

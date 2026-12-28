@@ -182,9 +182,20 @@ export default function AppShell({
     return () => window.removeEventListener('soda:open-section', fromHome);
   }, [showSectionLanding]);
   const back = useNavigationBack();
+  const previousGroup=useRef<string|null>(null);
+  useEffect(()=>{
+    const closeLayer=(event:Event)=>{
+      if(menuOpen){event.preventDefault();setMenuOpen(false)}
+      else if(sectionLanding){event.preventDefault();setSectionLanding(null)}
+    };
+    window.addEventListener('go:back-layer',closeLayer);
+    return ()=>window.removeEventListener('go:back-layer',closeLayer);
+  },[menuOpen,sectionLanding]);
   useEffect(() => {
-    setSectionLanding(null);
-  }, [navigationKey]);
+    const restore=active==='home' && !viewTitle ? previousGroup.current : null;
+    setSectionLanding(restore);
+    if(restore) previousGroup.current=null;
+  }, [navigationKey,active,viewTitle]);
   useEffect(() => {
     content.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [navigationKey, sectionLanding]);
@@ -198,6 +209,7 @@ export default function AppShell({
   const landingItems = items.filter(item => item.group === sectionLanding);
   const isHome = active === 'home' && !viewTitle && !sectionLanding;
   const navigate = (item: NavigationItem) => {
+    previousGroup.current=item.id==='home'?null:sectionLanding;
     setExpandedSection(undefined);
     setSectionLanding(null);
     setMenuOpen(false);
@@ -212,6 +224,7 @@ export default function AppShell({
     showSectionLanding(label);
   };
   const goHome = () => {
+    previousGroup.current=null;
     setExpandedSection(undefined);
     setSectionLanding(null);
     items.find(item => item.id === 'home')?.onClick();

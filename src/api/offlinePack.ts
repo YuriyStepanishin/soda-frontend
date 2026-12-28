@@ -1,0 +1,117 @@
+import {apiGet, ApiError} from './client';
+import {getAuthSession} from './auth';
+import {getSalesReadStatuses, salesOfflineScope, saveSalesSettings} from './salesOffline';
+import {serial,sqlite,android} from './androidSales';
+
+type Row=Record<string,unknown>;
+type Agent={id:string;departments:string[]};
+type Page={rows:Row[];total:number};
+type Filters={agent?:string;department?:string;seasonal?:boolean};
+const indexKey=(scope:string,kind:string)=>scope+'\nhttps://soda.invalid/api/admin/dictionaries/'+kind;
+
+export async function localCatalog(kind:string,params:URLSearchParams,signal:AbortSignal){
+  const scope=salesOfflineScope();
+  if(!android||!scope||navigator.onLine)return;
+  const entry=await sqlite.get(indexKey(scope,kind));
+  if(!entry||entry.scope!==scope||signal.aborted||scope!==salesOfflineScope()||
+      Date.now()-entry.savedAt>7*86400000||entry.savedAt>Date.now())return;
+  const needle=(params.get('q')||'').trim().toLocaleLowerCase('uk');
+  const rows=(entry.data as Row[]).filter(row=>{
+    if(kind==='routes'&&!params.has('includeSeasonal')&&row.is_seasonal)return false;
+    if(needle&&!Object.values(row).some(v=>String(v??'').toLocaleLowerCase('uk').includes(needle)))return false;
+    for(const [k,v] of params){
+      if(['q','page','pageSize','includeSeasonal'].includes(k))continue;
+      if(k==='empty'){if(String(row[v]??'').trim())return false}
+      else if(String(row[k]??'')!==v)return false;
+    }
+    return true;
+  });
+  const size=Number(params.get('pageSize')), offset=(Number(params.get('page'))-1)*size;
+  return {total:rows.length,rows:rows.slice(offset,offset+size)};
+}
+
+export async function preparePack(signal:AbortSignal,day:string){
+  const scope=salesOfflineScope(),session=getAuthSession();
+  if(!android||!scope||!session)return;
+  const {role}=session.user;
+  if(!['admin','manager','agent','supervisor'].includes(role))return;
+  const current=()=>!signal.aborted&&navigator.onLine&&salesOfflineScope()===scope;
+  const requireCurrent=()=>{if(!current())throw new DOMException('Скасовано','AbortError')};
+  const read=async<T>(path:string)=>{
+    requireCurrent();
+    const value=await apiGet<T>(path,{authenticated:true,signal,forceRefresh:true});
+    requireCurrent();
+    const status=getSalesReadStatuses([path])[0];
+    if(status?.source!=='network'||status.storageFailed)throw new Error('Копія недоступна');
+    return value;
+  };
+  const tasks:[string,()=>Promise<unknown>][]=[
+    ['Прайс',()=>read('/api/laska/dictionary/price')],
+    ['Плани',async()=>{
+      await read('/api/laska/plan-targets/execution?key=');
+      await read('/api/laska/plan-targets');
+    }],
+    ['Календар',async()=>{
+      let filters:Filters={};
+      try{filters=JSON.parse(localStorage.getItem(JSON.stringify(['laska-calendar-settings',session.email.trim().toLowerCase(),role]))||'{}')||{}}catch{/* defaults */}
+      const q=new URLSearchParams({date:day,includeSeasonal:String(filters.seasonal===true)});
+      if(role!=='agent'){
+        const data=await read<{agents:Agent[]}>('/api/laska/calendar/filters?includeSeasonal='+q.get('includeSeasonal'));
+        const dept=role!=='supervisor'&&filters.department&&data.agents.some(a=>a.departments.includes(filters.department!))?filters.department:'';
+        const agents=data.agents.filter(a=>!dept||a.departments.includes(dept));
+        const selected=agents.find(a=>a.id===filters.agent)??agents[0];
+        if(!selected)throw new Error('Немає маршруту');
+        q.set('agent',selected.id);if(dept)q.set('department',dept);
+      }
+      await read('/api/laska/calendar?'+q);
+    }],
+    ['Дебіторка',async()=>{
+      for(let page=1;page<=500;page++){
+        const data=await read<{pagination:{pages:number}}>('/api/laska/receivables?representatives=%5B%5D&statuses=%5B%5D&page='+page);
+        if(page>=data.pagination.pages)return;
+      }
+      throw new Error('Ліміт сторінок');
+    }],
+    ['ТТ для фото',async()=>{
+      if(role!=='agent')await read('/api/laska/photo-reports/filters');
+      if(role==='agent')await read('/api/laska/photo-reports/stores');
+    }],
+    ['Обладнання',async()=>{
+      for(let page=1;page<=500;page++){
+        const data=await read<{hasNext:boolean}>('/api/laska/equipment/stores?presence=all&page='+page+'&pageSize=20');
+        if(!data.hasNext)return;
+      }
+      throw new Error('Ліміт сторінок');
+    }],
+  ];
+  for(const kind of ['routes','products'])tasks.push([kind==='routes'?'Маршрути':'Товари',async()=>{
+    const path='/api/admin/dictionaries/'+kind;
+    if(kind==='products')await read(path+'/filters');
+    const rows:Row[]=[];
+    for(let page=1;page<=500;page++){
+      const result=await read<Page>(path+'?q=&page='+page+'&pageSize=200'+(kind==='routes'?'&includeSeasonal=true':''));
+      rows.push(...result.rows);
+      if(rows.length===result.total){
+        const bytes=new Blob([JSON.stringify(rows)]).size;
+        if(bytes>16000000)throw new Error('Завеликий довідник');
+        await serial(async()=>{requireCurrent();await sqlite.save([{scope,key:indexKey(scope,kind),data:rows,savedAt:Date.now(),bytes}])});
+        return;
+      }
+      if(!result.rows.length)break;
+    }
+    throw new Error('Неповний довідник');
+  }]);
+  const saved:string[]=[],failed:string[]=[];
+  function update(label:string){
+    if(!current())return;
+    saveSalesSettings('go-pack',{saved,failed,label,time:Date.now()});
+    window.dispatchEvent(new Event('go:pack'));
+  }
+  try{
+    for(const [label,task] of tasks){
+      requireCurrent();update(label);
+      try{await task();saved.push(label)}
+      catch(e){failed.push(label);if(e instanceof ApiError&&(e.status===401||e.status===403))throw e}
+    }
+  }finally{update('')}
+}
