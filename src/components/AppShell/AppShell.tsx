@@ -49,6 +49,8 @@ const sections = [
   },
 ] as const;
 
+const apkUrl = String(import.meta.env.VITE_SODA_GO_APK_URL ?? '').trim();
+
 export default function AppShell({
   children,
   items,
@@ -341,6 +343,17 @@ export default function AppShell({
           <div className={styles.menuGroup} onClick={() => setMenuOpen(false)}>
             {account}
           </div>
+          {/^https:\/\/[^/\s]+\/[^\s?#]+\.apk$/i.test(apkUrl) && (
+            <a
+              className={styles.menuLink}
+              style={{ textDecoration: 'none', boxSizing: 'border-box' }}
+              href={apkUrl}
+              download="SODA-GO.apk"
+              onClick={() => setMenuOpen(false)}
+            >
+              Завантажити SODA GO (APK)
+            </a>
+          )}
           <div className={styles.menuUpdate}>
             <button
               type="button"
