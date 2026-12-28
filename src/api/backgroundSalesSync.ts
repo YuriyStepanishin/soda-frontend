@@ -64,6 +64,31 @@ export function startBackgroundSalesSync(): () => void {
         }
         if (completed === completeKey(snapshot.revision) && !manual) { done=true; return; }
       }
+      const priority = new Map<string,number>();
+      if (tenant==='laska' && user.role!=='brand_manager') {
+        const role=user.role;
+        const email=getAuthSession()?.email.trim().toLowerCase();
+        const settings=(()=>{try{return JSON.parse(localStorage.getItem(JSON.stringify(['laska-calendar-settings',email,role]))||'{}')||{}}catch{return {}}})();
+        const seasonal=String(settings.seasonal===true);
+        try {
+          const params=new URLSearchParams({includeSeasonal:seasonal});
+          if(role!=='agent'){
+            const filters=await apiGet<{agents:{id:string;departments:string[]}[]}>('/api/laska/calendar/filters?'+params,{authenticated:true,signal:controller.signal});
+            const dept=role!=='supervisor'&&settings.department&&filters.agents.some(a=>a.departments.includes(settings.department))?settings.department:'';
+            const agents=filters.agents.filter(a=>!dept||a.departments.includes(dept));
+            const selected=agents.find(a=>a.id===settings.agent)??agents[0];
+            if(selected)params.set('agent',selected.id);
+            if(dept)params.set('department',dept);
+          }
+          for(let i=0;i<2;i++){
+            const day=new Date(Date.parse(date)+i*86400000).toISOString().slice(0,10);
+            params.set('date',day);
+            const result=await apiGet<{stores:{store_code:string}[]}>('/api/laska/calendar?'+params,
+              {authenticated:true,signal:controller.signal,forceRefresh:true});
+            for(const row of result.stores) if(!priority.has(row.store_code)) priority.set(row.store_code,i);
+          }
+        } catch { if(controller.signal.aborted)return; }
+      }
       const saved = await savedSalesRequests();
       if (!isCurrent()) return;
       const base = new URL(API_BASE_URL);
@@ -122,7 +147,10 @@ export function startBackgroundSalesSync(): () => void {
       update(true);
       // All authorized outlets remain available offline. Download up to 25
       // outlets per query, preserving selected route/agent/department/period.
-      const batches = historyDetailBatches([...details.values()].filter(entry => !entry.savedAt).map(entry => entry.url));
+      const rank=(url:string)=>priority.get(new URL(url).searchParams.get('storeCode')||'')??2;
+      const pending=[...details.values()].filter(entry=>!entry.savedAt).map(entry=>entry.url);
+      const batches=[0,1,2].flatMap(n=>historyDetailBatches(pending.filter(url=>rank(url)===n)));
+      const retries=new Set<string>();
       let detailsComplete = true;
       try {
         for (const batch of batches) {
@@ -147,6 +175,12 @@ export function startBackgroundSalesSync(): () => void {
               break;
             }
             if (status === 404) { detailsComplete = false; break; }
+            if (!retries.has(batch.url) && !controller.signal.aborted && (status===0 || status===408 || status===429 || status>=500)) {
+              retries.add(batch.url);
+              batches.push(batch);
+              if (status===429) await new Promise(resolve=>window.setTimeout(resolve,5000));
+              continue;
+            }
             // Never replace valid history with partial/failed packages. Resume
             // only missing entries when the device reconnects.
             detailsComplete = false;

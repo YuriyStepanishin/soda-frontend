@@ -34,7 +34,9 @@ export default function OfflinePanel({laska}:{laska:boolean}){
       saveSalesSettings('go-alerts',!alerts);setAlerts(!alerts);
     }catch{setWarning('Сповіщення Android недоступні')}
   }
-  return <section className={styles.status} aria-label="Офлайн-дані">
+  return <details className={styles.sync}>
+    <summary>{online?'● Онлайн':'○ Офлайн'} · {state==='busy'?'Оновлення…':state==='partial'?'Оновлено частково':ready?'Оновлено '+when(ready):'Офлайн-дані'} ▾</summary>
+    <section className={styles.status} aria-label="Офлайн-дані">
     <strong role="status" style={{color:online?'var(--go)':'var(--gold)'}}>{online?'● Онлайн':'● Офлайн · збережені дані'}</strong>
     <button disabled={!online||packing} onClick={()=>window.dispatchEvent(new Event('go:refresh'))}>{packing?pack?.label+'…':'Зберегти офлайн'}</button>
     {laska && <button onClick={toggle} aria-pressed={alerts}>Сповіщення {alerts?'увімк.':'вимк.'}</button>}
@@ -48,5 +50,5 @@ export default function OfflinePanel({laska}:{laska:boolean}){
     </details>}
     {warning && <small>{warning}</small>}
     {news && <button onClick={()=>{saveSalesSettings('go-news',null);setNews(null)}}>Нові дані · {when(news)} ×</button>}
-  </section>
+  </section></details>
 }

@@ -172,3 +172,8 @@
 .status button{color:var(--go);border:1px solid var(--soda-border);border-radius:12px;background:var(--soda-surface);min-height:40px;padding:6px 12px}
 .status button:disabled{opacity:.65}
 .status small{width:100%;font-size:13px}
+.sync,.team { text-align:center; font-size:14px; color:var(--go); }
+.sync summary,.team summary { cursor:pointer; padding:6px; list-style:none }
+.team label { display:flex; gap:8px; align-items:center; padding:8px; text-align:left; color:var(--soda-text) }
+.team input { width:20px; height:20px; flex:none }
+@media(max-width:440px){.go .row{font-size:14px;padding:10px;gap:6px}.row b{font-size:13px}}

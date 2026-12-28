@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  debug:
+  release:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -49,11 +49,10 @@ jobs:
           sed -i 's|<background android:drawable="[^"]*"|<background android:drawable="@color/go_navy"|' "$res"/mipmap-anydpi-v26/ic_launcher*.xml
           sed -i -E 's/versionCode [0-9]+/versionCode ${{ github.run_number }}/;s/versionName "[^"]+"/versionName "'"$VERSION"'"/' android/app/build.gradle
           cd android
-          bash gradlew assembleDebug
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > /tmp/badging
+          bash gradlew assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk > /tmp/badging
           grep "versionName='$VERSION'" /tmp/badging
-          cp app/build/outputs/apk/debug/app-debug.apk ../SODA-GO-$VERSION.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../SODA-GO-$VERSION.apk
       - uses: actions/upload-artifact@v4
         with:
           name: SODA-GO-${{ env.GO_VERSION }}

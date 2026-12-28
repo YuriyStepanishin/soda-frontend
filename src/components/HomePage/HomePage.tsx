@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { android, serial, sqlite } from '../../api/androidSales';
 import { ApiError, apiGet } from '../../api/client';
-import { salesOfflineScope, getSalesReadStatuses } from '../../api/salesOffline';
-import { fetchReceivables } from '../../api/receivables';
+import { salesOfflineScope, readSalesSettings, saveSalesSettings } from '../../api/salesOffline';
+type Rep={code:string;name:string;turnover:number|null;overdue:number;penalty:number;facts:{scope:string;metric:string;target:number;actual:number|null}[]};
 import { useState, type ReactNode } from 'react';
 
 import OfflinePanel from './OfflinePanel';
@@ -16,8 +16,6 @@ async function snapshot<T>(scope:string|null, name:string, signal:AbortSignal, r
   try {
     if (!navigator.onLine) throw new TypeError('Офлайн');
     const value = await read();
-    const source=getSalesReadStatuses([name==='execution'?'/api/laska/plan-targets/execution':'/api/laska/receivables'])[0];
-    if(source?.source==='device')return {value,savedAt:source.savedAt,local:true};
     const savedAt = Date.now();
     if (android && scope && current()) {
       await serial(async()=>{
@@ -35,7 +33,7 @@ async function snapshot<T>(scope:string|null, name:string, signal:AbortSignal, r
     if(!(error instanceof TypeError || error instanceof ApiError)) throw error;
     const row=await sqlite.get(key);
     if(!current() || !row || row.scope!==scope || Date.now()-row.savedAt>7*86400000 ||
-       (name==='execution' && kyivMonth(row.savedAt)!==kyivMonth(Date.now()))) throw error;
+       (kyivMonth(row.savedAt)!==kyivMonth(Date.now()))) throw error;
     return {value:row.data as T,savedAt:row.savedAt,local:true};
   }
 }
@@ -135,18 +133,25 @@ export default function HomePage({
   const scope = salesOfflineScope();
   const laska = activeDatabase === 'laska';
   const report = useQuery({
-    queryKey:['go-execution',scope],
-    enabled:!!scope && laska && canOpenImplementation, networkMode:"always", refetchOnReconnect:"always", staleTime:60000, retry:false,
-    queryFn:({signal})=>snapshot(scope,"execution",signal,async()=>{const result=await apiGet<{turnover:number|null;facts:Array<{scope:string;metric:string;actual:number|null;target:number}>}>('/api/laska/plan-targets/execution?key=',{authenticated:true,signal}); return {turnover:result.turnover,facts:result.facts.filter(f=>!f.scope).map(({metric,target,actual})=>({metric,target,actual}))};})
+    queryKey:['go-team',scope,kyivMonth(Date.now())],
+    enabled:!!scope && laska && (canOpenImplementation || canOpenReceivables),
+    networkMode:'always', refetchOnReconnect:'always', staleTime:60000, retry:1,
+    queryFn:({signal})=>snapshot(scope,'team-v1',signal,()=>apiGet<{team:Rep[]}>(
+      '/api/laska/plan-targets/dashboard',{authenticated:true,signal,forceRefresh:true}))
   });
-  const debts = useQuery({
-    queryKey:['go-debt',scope],
-    enabled:!!scope && laska && canOpenReceivables, networkMode:"always", refetchOnReconnect:"always", staleTime:60000, retry:false,
-    queryFn:({signal})=>snapshot(scope,"debt",signal,async()=>(await fetchReceivables({representatives:[],statuses:[],search:'',page:1},signal)).totals.overdue)
-  });
-  const facts = report.isError ? [] : report.data?.value.facts ?? [];
-  const plan = facts.find(f=>f.metric==='grn');
-  const percent = plan && plan.target>0 && plan.actual!=null ? Math.round(100*plan.actual/plan.target) : null;
+  const [selection,setSelection]=useState(()=>readSalesSettings<string[]>('dashboard-team'));
+  const team=report.isError ? [] : report.data?.value.team ?? [];
+  const chosen=team.filter(r=>selection?.includes(r.code));
+  const reps=chosen.length ? chosen : team;
+  const facts=reps.flatMap(r=>r.facts).filter(f=>f.target>0);
+  const display=(metric:string)=>{
+    const list=facts.filter(f=>f.scope==='Тоннаж' && f.metric===metric);
+    if(!list.length || list.length!==reps.length || list.some(f=>f.actual==null)) return '—';
+    const plan=list.reduce((s,f)=>s+f.target,0);
+    const actual=list.reduce((s,f)=>s+Number(f.actual),0);
+    return actual.toLocaleString('uk-UA',{maximumFractionDigits:1})+' / '+plan.toLocaleString('uk-UA')+' · '+(100*actual/plan).toFixed(1).replace('.',',')+'%';
+  };
+  const total=(field:'turnover'|'overdue'|'penalty')=>!reps.length||reps.some(r=>r[field]==null)?null:reps.reduce((n,r)=>n+Number(r[field]),0);
   const money = (v?:number|null)=>v==null?'—':v.toLocaleString('uk-UA',{maximumFractionDigits:2})+' ₴';
 
   const withVersion = (iconPath: string) => `${iconPath}?v=${__APP_VERSION__}`;
@@ -397,16 +402,26 @@ export default function HomePage({
       {section === 'home' ? (
         <div className={styles.go}>
           <OfflinePanel key={scope} laska={laska} />
+          {laska && team.length>1 && <details className={styles.team}>
+            <summary>ПТТ · {reps.map(r=>r.code.replace('ПТТ-','')).join(', ')} ▾</summary>
+            {team.map(r=><label key={r.code}>
+              <input type="checkbox" checked={reps.includes(r)} disabled={reps.length===1&&reps.includes(r)}
+                onChange={()=>{const next=(reps.includes(r)?reps.filter(x=>x!==r):[...reps,r]).map(x=>x.code);
+                  setSelection(next);saveSalesSettings('dashboard-team',next)}}/>
+              {r.code} · {r.name}</label>)}
+          </details>}
+          {laska && team.length===1 && <small>{team[0].code} · {team[0].name}</small>}
           {laska && canOpenImplementation && <>
-            <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<strong>{report.isLoading?'…':money(report.isError?null:report.data?.value.turnover)}</strong></button>
-            <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('target')}План <b>{percent==null?'—':percent+'%'}</b>
-              {percent!=null && <progress max="100" value={Math.min(100,Math.max(0,percent))}/>}</button>
-            <button className={styles.row} onClick={canOpenActiveCustomerBase?onOpenActiveCustomerBase:onOpenImplementation}>{renderIcon('active-customer-base')}АКБ <b>{facts.find(f=>f.metric==='tt')?.actual ?? '—'}</b></button>
+            <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<strong>{report.isLoading?'…':money(total('turnover'))}</strong></button>
+            <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('target')}Тоннаж, кг <b>{display('kg')}</b></button>
+            <button className={styles.row} onClick={canOpenActiveCustomerBase?onOpenActiveCustomerBase:onOpenImplementation}>{renderIcon('active-customer-base')}АКБ <b>{display('tt')}</b></button>
+            <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('implementation')}KPI виконано <b>{facts.length ? facts.filter(f=>f.actual!=null&&f.actual>=f.target).length+' / '+facts.length : '—'}</b></button>
           </>}
-          {laska && canOpenReceivables && <button className={styles.row} onClick={onOpenReceivables}>{renderIcon('warning')}Борги 14+ <b style={{color:'var(--gold)'}}>{debts.isLoading?'…':money(debts.isError?null:debts.data?.value)}</b></button>}
-          {laska && canOpenImplementation && !report.isError && report.data?.local && <small>Продажі з телефону · {new Date(report.data.savedAt).toLocaleString('uk-UA')}</small>}
-          {laska && canOpenReceivables && !debts.isError && debts.data?.local && <small>Борги з телефону · {new Date(debts.data.savedAt).toLocaleString('uk-UA')}</small>}
-          {(report.isError || debts.isError) && <small>Частина показників недоступна</small>}
+          {laska && canOpenReceivables && (['overdue','penalty'] as const).map(k=>
+            <button key={k} className={styles.row} onClick={onOpenReceivables}>{renderIcon('warning')}Борги {k==='overdue'?14:21}+ <b style={{color:'var(--gold)'}}>{money(total(k))}</b></button>)}
+          {laska && report.data?.local && <small>Збережені дані · {new Date(report.data.savedAt).toLocaleString('uk-UA')}</small>}
+          {laska && (report.isError || report.isSuccess&&!team.length) && <button className={styles.row} onClick={()=>void report.refetch()}>Показники недоступні · Повторити</button>}
+
           <div className={styles.quick}>
             {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('pin')}Маршрут</button>}
             <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Фотозвіт'}))}>{renderIcon('camera')}Фотозвіт</button>
