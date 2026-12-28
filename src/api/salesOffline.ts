@@ -1,3 +1,4 @@
+import { android, sqlite, serial } from './androidSales';
 import Dexie, { type Table } from 'dexie';
 import { completeHistoryDetailUrl } from '../utils/historyOfflineRequests';
 import { API_BASE_URL, AUTH_TOKEN_KEY, AUTH_USER_KEY } from './config';
@@ -11,6 +12,14 @@ class SalesOfflineDB extends Dexie {
   }
 }
 const db = new SalesOfflineDB();
+const getEntry = (key: string) => android ? sqlite.get(key) : db.entries.get(key);
+const write = (work: () => Promise<void>) => android ? serial(work) : db.transaction('rw', db.entries, work);
+type Visitor = (entry: Omit<OfflineEntry, 'data'>) => void;
+async function eachEntry(visit: Visitor, scope?: string) {
+  if (android) return sqlite.each(visit, scope);
+  if (scope !== undefined) return db.entries.where('scope').equals(scope).each(visit);
+  return db.entries.orderBy('savedAt').each(visit);
+}
 export const OFFLINE_SESSION_KEY = 'soda:offline-session';
 let generation = 0;
 const lastPruneAt = new Map<string, number>();
@@ -30,7 +39,7 @@ export async function savedSalesResponse<T>(url: string, maxAgeMs = 15 * 60 * 10
   if (!scope) return;
   const canonical = new URL(url);
   canonical.searchParams.sort();
-  const entry = await db.entries.get(`${scope}\n${canonical}`).catch(() => undefined);
+  const entry = await getEntry(`${scope}\n${canonical}`).catch(() => undefined);
   if (entry && Date.now() - entry.savedAt < maxAgeMs) return entry.data as T;
 }
 
@@ -42,7 +51,7 @@ export async function readAnalyticsSnapshot<T>(path: string, signal?: AbortSigna
   const url = new URL(path, API_BASE_URL);
   if (!scope || cacheCategory(url.pathname) !== 'analytics' || !paths.has(url.pathname)) return;
   url.searchParams.sort();
-  const entry = await db.entries.get(`${scope}\n${url}`).catch(() => undefined);
+  const entry = await getEntry(`${scope}\n${url}`).catch(() => undefined);
   if (signal?.aborted || generation !== started || salesOfflineScope() !== scope || !entry ||
       entry.scope !== scope || entry.savedAt > Date.now() || Date.now() - entry.savedAt > OFFLINE_MAX_AGE) return;
   statuses.set(`${scope}\n${canonicalPath(path)}`, { source: 'device', savedAt: entry.savedAt });
@@ -102,13 +111,13 @@ export async function savedSalesRequests(): Promise<Array<{ url: string; savedAt
   if (!scope) return [];
   try {
     const requests: Array<{ url: string; savedAt: number }> = [];
-    await db.entries.where('scope').equals(scope).each(entry => {
+    await eachEntry(entry => {
       try {
         const url = entry.key.slice(scope.length + 1);
         const parsed = new URL(url);
         if (parsed.origin === new URL(API_BASE_URL).origin && paths.has(parsed.pathname)) requests.push({ url, savedAt: entry.savedAt });
       } catch { /* Ignore a damaged cache key without losing valid requests. */ }
-    });
+    }, scope);
     return requests.sort((a, b) => b.savedAt - a.savedAt);
   } catch { return []; }
 }
@@ -123,16 +132,17 @@ export async function clearSalesOffline(): Promise<void> {
       if (key.startsWith('soda:offline-settings:')) localStorage.removeItem(key);
     }
   } catch { /* IndexedDB cleanup must still run if localStorage is blocked. */ }
-  await db.entries.clear().catch(() => {});
+  await (android ? serial(() => sqlite.remove()) : db.entries.clear()).catch(() => {});
 }
 
 async function pruneCategory(category: 'history' | 'analytics' | 'sales'): Promise<void> {
   // Avoid scanning the entire offline database after every downloaded store.
   // Prune periodically while retaining the existing 200MB history budget.
   if (category === 'analytics' || Date.now() - (lastPruneAt.get(category) ?? 0) >= PRUNE_INTERVAL_MS) {
-    await db.entries.where('savedAt').below(Date.now() - OFFLINE_MAX_AGE).delete();
+    if (android) await sqlite.remove('stamp', Date.now() - OFFLINE_MAX_AGE);
+    else await db.entries.where('savedAt').below(Date.now() - OFFLINE_MAX_AGE).delete();
     const all: Pick<OfflineEntry, 'key' | 'bytes'>[] = [];
-    await db.entries.orderBy('savedAt').each(item => {
+    await eachEntry(item => {
       try {
         if (cacheCategory(new URL(item.key.slice(item.scope.length + 1)).pathname) === category) all.push({ key: item.key, bytes: item.bytes });
       } catch { /* Ignore malformed legacy keys. */ }
@@ -143,7 +153,8 @@ async function pruneCategory(category: 'history' | 'analytics' | 'sales'): Promi
     let count = all.length;
     for (const item of all) {
       if (size <= maxBytes && count <= maxEntries) break;
-      await db.entries.delete(item.key);
+      if (android) await sqlite.remove('id', item.key);
+      else await db.entries.delete(item.key);
       size -= item.bytes;
       count--;
     }
@@ -168,9 +179,10 @@ export async function saveHistoryBatch(
     if (bytes > 8 * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
     return { key: `${scope}\n${parsed}`, scope, savedAt, data, bytes };
   });
-  await db.transaction('rw', db.entries, async () => {
+  await write(async () => {
     if (!current()) throw new DOMException('Запит скасовано', 'AbortError');
-    await db.entries.bulkPut(records);
+    if (android) await sqlite.save(records);
+    else await db.entries.bulkPut(records);
     if (!current()) throw new DOMException('Запит скасовано', 'AbortError');
     await pruneCategory('history');
   });
@@ -193,9 +205,9 @@ export async function offlineSalesGet<T>(
   // History is imported at most daily. Reuse today's IndexedDB snapshot for
   // identical parameters instead of issuing repeat online requests.
   if (!forceRefresh && pathname === '/api/sales/route-history' && navigator.onLine && !signal?.aborted) {
-    const exact = await db.entries.get(key).catch(() => undefined);
+    const exact = await getEntry(key).catch(() => undefined);
     const completeUrl = completeHistoryDetailUrl(url);
-    const complete = completeUrl ? await db.entries.get(`${scope}\n${completeUrl}`).catch(() => undefined) : undefined;
+    const complete = completeUrl ? await getEntry(`${scope}\n${completeUrl}`).catch(() => undefined) : undefined;
     const existing = complete && (!exact || complete.savedAt > exact.savedAt) ? complete : exact;
     const kyivDay = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
     const minSavedAt = readSalesSettings<{ since: number }>('history-batch-revision')?.since ?? 0;
@@ -208,7 +220,7 @@ export async function offlineSalesGet<T>(
   }
   // Analytics use a short exact-request cache, isolated by session and permissions.
   if (!forceRefresh && pathname.startsWith('/api/laska/route-sales') && navigator.onLine && !signal?.aborted) {
-    const existing = await db.entries.get(key).catch(() => undefined);
+    const existing = await getEntry(key).catch(() => undefined);
     const now = Date.now();
     const day = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
     if (isCurrent() && !signal?.aborted && existing?.scope === scope &&
@@ -223,9 +235,9 @@ export async function offlineSalesGet<T>(
     isOffline: () => navigator.onLine === false,
     storage: {
       get: async key => {
-        const exact = await db.entries.get(key);
+        const exact = await getEntry(key);
         const completeUrl = completeHistoryDetailUrl(url);
-        const complete = completeUrl ? await db.entries.get(`${scope}\n${completeUrl}`) : undefined;
+        const complete = completeUrl ? await getEntry(`${scope}\n${completeUrl}`) : undefined;
         // Same scope, date, store and filters; only grouping fields differ.
         return complete && (!exact || complete.savedAt > exact.savedAt) ? { ...complete, key } : exact;
       },
@@ -233,13 +245,15 @@ export async function offlineSalesGet<T>(
         generation++;
         statuses.clear();
         emit();
-        await db.entries.where('scope').equals(scope).delete();
+        if (android) await serial(() => sqlite.remove('scope', scope));
+        else await db.entries.where('scope').equals(scope).delete();
       },
       put: async entry => {
         if (entry.bytes > (category === 'analytics' ? 96 : 8) * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
-        await db.transaction('rw', db.entries, async () => {
+        await write(async () => {
           if (!isCurrent()) return;
-          await db.entries.put(entry);
+          if (android) await sqlite.save([entry]);
+          else await db.entries.put(entry);
           await pruneCategory(category);
         });
       },
