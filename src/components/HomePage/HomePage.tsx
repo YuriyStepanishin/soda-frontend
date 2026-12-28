@@ -1,10 +1,41 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiGet } from '../../api/client';
+import { android, serial, sqlite } from '../../api/androidSales';
+import { ApiError, apiGet } from '../../api/client';
 import { salesOfflineScope } from '../../api/salesOffline';
 import { fetchReceivables } from '../../api/receivables';
 import { useState, type ReactNode } from 'react';
 
 import styles from './HomePage.module.css';
+
+const kyivMonth = (time: number) => new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit'}).format(time);
+
+async function snapshot<T>(scope:string|null, name:string, signal:AbortSignal, read:()=>Promise<T>) {
+  const key = scope+'\nhttps://soda.invalid/dashboard/'+name;
+  const current = () => !!scope && !signal.aborted && salesOfflineScope()===scope;
+  try {
+    if (!navigator.onLine) throw new TypeError('Офлайн');
+    const value = await read();
+    const savedAt = Date.now();
+    if (android && scope && current()) {
+      await serial(async()=>{
+        if(current()) await sqlite.save([{key,scope,savedAt,data:value,bytes:JSON.stringify(value).length*2}]);
+      }).catch(()=>{});
+    }
+    if(!current()) throw new DOMException('Сесію змінено','AbortError');
+    return {value,savedAt,local:false};
+  } catch(error) {
+    if(!android || !current()) throw error;
+    if(error instanceof ApiError && error.status>=400 && error.status<500) {
+      await serial(()=>sqlite.remove('id',key)).catch(()=>{});
+      throw error;
+    }
+    if(!(error instanceof TypeError || error instanceof ApiError)) throw error;
+    const row=await sqlite.get(key);
+    if(!current() || !row || row.scope!==scope || Date.now()-row.savedAt>7*86400000 ||
+       (name==='execution' && kyivMonth(row.savedAt)!==kyivMonth(Date.now()))) throw error;
+    return {value:row.data as T,savedAt:row.savedAt,local:true};
+  }
+}
 
 type MenuItem = {
   key: string;
@@ -102,15 +133,15 @@ export default function HomePage({
   const laska = activeDatabase === 'laska';
   const report = useQuery({
     queryKey:['go-execution',scope],
-    enabled:!!scope && laska && canOpenImplementation, staleTime:60000, retry:false,
-    queryFn:({signal})=>apiGet<{turnover:number|null;facts:Array<{scope:string;metric:string;actual:number|null;target:number}>}>('/api/laska/plan-targets/execution?key=',{authenticated:true,signal})
+    enabled:!!scope && laska && canOpenImplementation, networkMode:"always", refetchOnReconnect:"always", staleTime:60000, retry:false,
+    queryFn:({signal})=>snapshot(scope,"execution",signal,async()=>{const result=await apiGet<{turnover:number|null;facts:Array<{scope:string;metric:string;actual:number|null;target:number}>}>('/api/laska/plan-targets/execution?key=',{authenticated:true,signal}); return {turnover:result.turnover,facts:result.facts.filter(f=>!f.scope).map(({metric,target,actual})=>({metric,target,actual}))};})
   });
   const debts = useQuery({
     queryKey:['go-debt',scope],
-    enabled:!!scope && laska && canOpenReceivables, staleTime:60000, retry:false,
-    queryFn:({signal})=>fetchReceivables({representatives:[],statuses:[],search:'',page:1},signal)
+    enabled:!!scope && laska && canOpenReceivables, networkMode:"always", refetchOnReconnect:"always", staleTime:60000, retry:false,
+    queryFn:({signal})=>snapshot(scope,"debt",signal,async()=>(await fetchReceivables({representatives:[],statuses:[],search:'',page:1},signal)).totals.overdue)
   });
-  const facts = report.data?.facts?.filter(f=>!f.scope) ?? [];
+  const facts = report.isError ? [] : report.data?.value.facts ?? [];
   const plan = facts.find(f=>f.metric==='grn');
   const percent = plan && plan.target>0 && plan.actual!=null ? Math.round(100*plan.actual/plan.target) : null;
   const money = (v?:number|null)=>v==null?'—':v.toLocaleString('uk-UA',{maximumFractionDigits:2})+' ₴';
@@ -364,12 +395,14 @@ export default function HomePage({
         <div className={styles.go}>
           <div className={styles.line}><span>Панель продажів</span><span>{new Date().toLocaleDateString('uk-UA',{day:'numeric',month:'long'})}</span></div>
           {laska && canOpenImplementation && <>
-            <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<strong>{report.isLoading?'…':money(report.data?.turnover)}</strong></button>
+            <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<strong>{report.isLoading?'…':money(report.isError?null:report.data?.value.turnover)}</strong></button>
             <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('target')}План <b>{percent==null?'—':percent+'%'}</b>
               {percent!=null && <progress max="100" value={Math.min(100,Math.max(0,percent))}/>}</button>
             <button className={styles.row} onClick={canOpenActiveCustomerBase?onOpenActiveCustomerBase:onOpenImplementation}>{renderIcon('active-customer-base')}АКБ <b>{facts.find(f=>f.metric==='tt')?.actual ?? '—'}</b></button>
           </>}
-          {laska && canOpenReceivables && <button className={styles.row} onClick={onOpenReceivables}>{renderIcon('warning')}Борги 14+ <b style={{color:'var(--gold)'}}>{debts.isLoading?'…':money(debts.data?.totals.overdue)}</b></button>}
+          {laska && canOpenReceivables && <button className={styles.row} onClick={onOpenReceivables}>{renderIcon('warning')}Борги 14+ <b style={{color:'var(--gold)'}}>{debts.isLoading?'…':money(debts.isError?null:debts.data?.value)}</b></button>}
+          {laska && canOpenImplementation && !report.isError && report.data?.local && <small>Продажі з телефону · {new Date(report.data.savedAt).toLocaleString('uk-UA')}</small>}
+          {laska && canOpenReceivables && !debts.isError && debts.data?.local && <small>Борги з телефону · {new Date(debts.data.savedAt).toLocaleString('uk-UA')}</small>}
           {(report.isError || debts.isError) && <small>Частина показників недоступна</small>}
           <div className={styles.quick}>
             {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('pin')}Маршрут</button>}
