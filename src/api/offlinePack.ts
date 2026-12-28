@@ -67,15 +67,12 @@ export async function preparePack(signal:AbortSignal,day:string){
     }],
     ['Дебіторка',async()=>{
       for(let page=1;page<=500;page++){
-        const data=await read<{pagination:{pages:number}}>('/api/laska/receivables?representatives=%5B%5D&statuses=%5B%5D&page='+page);
+        const data=await read<{pagination:{pages:number}}>('/api/laska/receivables?representatives=%5B%5D&statuses=%5B%22current%22%2C%22overdue%22%2C%22penalty%22%2C%22prepayment%22%5D&page='+page);
         if(page>=data.pagination.pages)return;
       }
       throw new Error('Ліміт сторінок');
     }],
-    ['ТТ для фото',async()=>{
-      if(role!=='agent')await read('/api/laska/photo-reports/filters');
-      if(role==='agent')await read('/api/laska/photo-reports/stores');
-    }],
+
     ['Обладнання',async()=>{
       for(let page=1;page<=500;page++){
         const data=await read<{hasNext:boolean}>('/api/laska/equipment/stores?presence=all&page='+page+'&pageSize=20');
@@ -87,11 +84,13 @@ export async function preparePack(signal:AbortSignal,day:string){
   for(const kind of ['routes','products'])tasks.push([kind==='routes'?'Маршрути':'Товари',async()=>{
     const path='/api/admin/dictionaries/'+kind;
     if(kind==='products')await read(path+'/filters');
+    if(kind==='routes'&&role!=='agent')await read('/api/laska/photo-reports/filters');
     const rows:Row[]=[];
     for(let page=1;page<=500;page++){
-      const result=await read<Page>(path+'?q=&page='+page+'&pageSize=200'+(kind==='routes'?'&includeSeasonal=true':''));
+      const result=await read<Page>(path+'?q=&page='+page+'&pageSize=50'+(kind==='routes'?'&includeSeasonal=true':''));
       rows.push(...result.rows);
       if(rows.length===result.total){
+        if(new Set(rows.map(r=>r.id)).size!==rows.length)throw new Error('Змінені дані. Повторіть збереження.');
         const bytes=new Blob([JSON.stringify(rows)]).size;
         if(bytes>16000000)throw new Error('Завеликий довідник');
         await serial(async()=>{requireCurrent();await sqlite.save([{scope,key:indexKey(scope,kind),data:rows,savedAt:Date.now(),bytes}])});

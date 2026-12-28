@@ -1,3 +1,4 @@
+import {localCatalog} from '../../api/offlinePack';
 import {
   useCallback,
   useEffect,
@@ -343,12 +344,32 @@ function ReportForm({
       storeDepartment,
       storeAgent,
     ],
-    queryFn: ({ signal }) =>
-      apiGet<{ rows: Store[] }>(endpoint + '/stores', {
+    queryFn: async ({ signal }) => {
+      if (!navigator.onLine) {
+        const params=new URLSearchParams({q:search,page:'1',pageSize:'25000',includeSeasonal:'true'});
+        if(storeAgent)params.set('agent_name',storeAgent);
+        const local=await localCatalog('routes',params,signal);
+        if(local){
+          const assignments=availableAssignments.data?.rows??[];
+          const unique=new Map<string,Store>();
+          for(const row of local.rows){
+            const {id,agent_name,store_code,store_name}=row;
+            if(!id||typeof agent_name!=='string'||typeof store_code!=='string'||typeof store_name!=='string'||!store_code)continue;
+            const assignment=assignments.find(a=>a.agent_name===agent_name&&(!storeDepartment||a.department===storeDepartment));
+            if(storeDepartment&&!assignment)continue;
+            const key=JSON.stringify([agent_name,store_code]);
+            if(!unique.has(key)) unique.set(key,{id:String(id),agent_name,store_code,store_name,department:assignment?.department??''});
+            if(unique.size>=30)break;
+          }
+          return {rows:[...unique.values()]};
+        }
+      }
+      return apiGet<{ rows: Store[] }>(endpoint + '/stores', {
         authenticated: true,
         query: { search, department: storeDepartment, agent: storeAgent },
         signal,
-      }),
+      });
+    },
     enabled: !value.store && canSearchStores,
     retry: false,
   });
