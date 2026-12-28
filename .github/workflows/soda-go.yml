@@ -21,7 +21,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Install Android 35 SDK from runner
-        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          manager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+          "$manager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - run: |
           npm ci
           npm install --no-save --package-lock=false @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7
