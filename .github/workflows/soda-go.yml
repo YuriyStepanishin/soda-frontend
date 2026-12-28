@@ -27,8 +27,21 @@ jobs:
           npm run build
           npx --no-install cap add android
           npx --no-install cap sync android
+          sudo apt-get update -qq
+          sudo apt-get install -y librsvg2-bin
+          res=android/app/src/main/res
+          for spec in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            dir="$res/mipmap-${spec%:*}"
+            size=${spec#*:}
+            mkdir -p "$dir"
+            rsvg-convert -w "$((size*108/48))" mobile/launcher.svg > "$dir/ic_launcher_foreground.png"
+            rsvg-convert -b white -w "$size" mobile/launcher.svg > "$dir/ic_launcher.png"
+            cp "$dir/ic_launcher.png" "$dir/ic_launcher_round.png"
+          done
+          sed -i 's|<background android:drawable="[^"]*"|<background android:drawable="@android:color/white"|' "$res"/mipmap-anydpi-v26/ic_launcher*.xml
           cd android
           bash gradlew assembleDebug
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
           cp app/build/outputs/apk/debug/app-debug.apk ../SODA-GO-debug.apk
       - uses: actions/upload-artifact@v4
         with:
