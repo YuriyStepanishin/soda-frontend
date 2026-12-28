@@ -26,7 +26,8 @@ jobs:
           "$manager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - run: |
           npm ci
-          npm version 1.0.0 --no-git-tag-version --allow-same-version
+          VERSION=$(node -p "require('./package.json').version")
+          echo "GO_VERSION=$VERSION" >> "$GITHUB_ENV"
           npm install --save @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7 @capacitor-community/sqlite@7
           npm run build
           npx --no-install cap add android
@@ -44,17 +45,18 @@ jobs:
             rsvg-convert -b "#03104c" -w "$size" mobile/launcher.svg > "$dir/ic_launcher.png"
             cp "$dir/ic_launcher.png" "$dir/ic_launcher_round.png"
           done
-          sed -i 's|<background android:drawable="[^"]*"|<background android:drawable="#03104c"|' "$res"/mipmap-anydpi-v26/ic_launcher*.xml
-          sed -i -E 's/versionCode [0-9]+/versionCode ${{ github.run_number }}/;s/versionName "[^"]+"/versionName "1.0.0"/' android/app/build.gradle
+          echo '<resources><color name="go_navy">#03104c</color></resources>' > "$res/values/go_colors.xml"
+          sed -i 's|<background android:drawable="[^"]*"|<background android:drawable="@color/go_navy"|' "$res"/mipmap-anydpi-v26/ic_launcher*.xml
+          sed -i -E 's/versionCode [0-9]+/versionCode ${{ github.run_number }}/;s/versionName "[^"]+"/versionName "'"$VERSION"'"/' android/app/build.gradle
           cd android
           bash gradlew assembleDebug
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > /tmp/badging
-          grep "versionName='1.0.0'" /tmp/badging
-          cp app/build/outputs/apk/debug/app-debug.apk ../SODA-GO-1.0.0.apk
+          grep "versionName='$VERSION'" /tmp/badging
+          cp app/build/outputs/apk/debug/app-debug.apk ../SODA-GO-$VERSION.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SODA-GO-1.0.0
-          path: SODA-GO-1.0.0.apk
+          name: SODA-GO-${{ env.GO_VERSION }}
+          path: SODA-GO-${{ env.GO_VERSION }}.apk
           if-no-files-found: error
           retention-days: 7

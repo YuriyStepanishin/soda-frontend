@@ -119,6 +119,11 @@ export default function HomePage({
   const [section, setSection] = useState<'home' | 'analytics' | 'photos' | 'orders' | 'calendar'>('home');
 
   const iconPaths: Record<string, ReactNode> = {
+    home: <path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z"/>,
+    camera: <><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></>,
+    pin: <><path d="M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="2.5"/></>,
+    warning: <path d="m12 3 10 17H2ZM12 9v4m0 3v.2"/>,
+    target: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 22 2"/></>,
     dictionaries: (
       <>
         <rect x="3" y="4" width="8" height="16" rx="1" />
@@ -360,25 +365,25 @@ export default function HomePage({
           <div className={styles.line}><span>Панель продажів</span><span>{new Date().toLocaleDateString('uk-UA',{day:'numeric',month:'long'})}</span></div>
           {laska && canOpenImplementation && <>
             <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<strong>{report.isLoading?'…':money(report.data?.turnover)}</strong></button>
-            <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('implementation')}План <b>{percent==null?'—':percent+'%'}</b>
+            <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('target')}План <b>{percent==null?'—':percent+'%'}</b>
               {percent!=null && <progress max="100" value={Math.min(100,Math.max(0,percent))}/>}</button>
             <button className={styles.row} onClick={canOpenActiveCustomerBase?onOpenActiveCustomerBase:onOpenImplementation}>{renderIcon('active-customer-base')}АКБ <b>{facts.find(f=>f.metric==='tt')?.actual ?? '—'}</b></button>
           </>}
-          {laska && canOpenReceivables && <button className={styles.row} onClick={onOpenReceivables}>{renderIcon('receivables')}Борги 14+ <b style={{color:'var(--gold)'}}>{debts.isLoading?'…':money(debts.data?.totals.overdue)}</b></button>}
+          {laska && canOpenReceivables && <button className={styles.row} onClick={onOpenReceivables}>{renderIcon('warning')}Борги 14+ <b style={{color:'var(--gold)'}}>{debts.isLoading?'…':money(debts.data?.totals.overdue)}</b></button>}
           {(report.isError || debts.isError) && <small>Частина показників недоступна</small>}
           <div className={styles.quick}>
-            {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('route-history')}Маршрут</button>}
-            <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Фотозвіт'}))}>{renderIcon('gallery')}Фотозвіт</button>
+            {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('pin')}Маршрут</button>}
+            <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Фотозвіт'}))}>{renderIcon('camera')}Фотозвіт</button>
             <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Аналітика'}))}>{renderIcon('sales')}Аналітика</button>
-            {onOpenCalendar && <button onClick={onOpenCalendar}>{renderIcon('sales-by-days')}Календар</button>}
+            {onOpenCalendar && <button onClick={onOpenCalendar}>{renderIcon('receivables')}Календар</button>}
           </div>
           <nav className={styles.dock} aria-label="Швидка навігація">
-            <button aria-current={!more?'page':undefined} onClick={()=>{setMore(false);window.scrollTo(0,0)}}>{renderIcon('dictionaries')}Головна</button>
+            <button aria-current={!more?'page':undefined} onClick={()=>{setMore(false);window.scrollTo(0,0)}}>{renderIcon('home')}Головна</button>
             {canOpenSales && <button onClick={onOpenSales}>{renderIcon('sales')}Продажі</button>}
             {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('active-customer-base')}Клієнти</button>}
-            <button aria-expanded={more} onClick={()=>setMore(!more)}><span>•••</span>Більше</button>
+            <button aria-expanded={more} onClick={()=>{setMore(!more); if(!more) requestAnimationFrame(()=>document.getElementById('go-more')?.scrollIntoView({block:'start'}))}}><span>•••</span>Більше</button>
           </nav>
-          {more && <section className={styles.grid} aria-label="Розділи SODA">
+          {more && <section id="go-more" className={styles.grid} aria-label="Розділи SODA">
           {([
             ['orders', 'Замовлення', 'У розробці'],
             ['implementation', 'Виконання', 'План, факт і активні торгові точки'],
