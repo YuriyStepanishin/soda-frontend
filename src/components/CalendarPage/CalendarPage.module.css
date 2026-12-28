@@ -79,9 +79,6 @@
 .debtTotals span { white-space: nowrap; }
 .debtTotals span + span::before { content: '/'; margin-right: 10px; color: var(--soda-muted); }
 
-.taskBar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:12px; margin-bottom:12px; border-radius:12px; background:color-mix(in srgb,var(--soda-accent) 12%,var(--soda-surface)); }
-.taskBar label { display:flex; align-items:center; gap:6px; cursor:pointer; }
-.taskBar button { margin-left:auto; border:1px solid var(--soda-border); border-radius:8px; background:var(--soda-control); color:var(--soda-text); padding:8px; cursor:pointer; }
 .badge { display:inline-block; margin:4px 0; padding:3px 7px; border-radius:6px; background:#174ec9; color:white; font-size:12px; font-weight:650; }
 .badge[data-done=true],.taskList b[data-state=done] { background:#d8f7e2; color:#115c31; }
 .taskList { margin:12px 0; font-size:14px; }

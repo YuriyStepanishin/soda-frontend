@@ -233,7 +233,6 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
     return total;
   }, { sales: 0, debt: 0 });
   const debtDate = stores[0]?.debt_date;
-  const [onlyTasks, setOnlyTasks] = useState(false);
   const currentMonth = date.slice(0,7) === markDay.slice(0,7);
   const territories = currentMonth ? [...new Set(stores.flatMap(s => s.territory ? [s.territory] : []))] : [];
   const reports = useQueries({ queries: territories.map(territory => ({
@@ -251,14 +250,8 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
   })) });
   const tasks = stores.map(s => s.territory
     ? reports[territories.indexOf(s.territory)]?.data?.get(s.store_code) : undefined);
-  const taskStores = tasks.filter(t => t?.count).length;
-  const taskCount = tasks.reduce((n,t) => n + (t?.count ?? 0),0);
-  const pending = reports.some(r => r.isPending);
-  const partial = reports.some(r => r.isError) || stores.some(s => !s.territory);
-  const filterTasks = onlyTasks && currentMonth && !pending && !partial;
   const searchWords = storeSearch.trim().toLocaleLowerCase('uk-UA').split(/\s+/).filter(Boolean);
-  const visibleStores = stores.map((store, index) => ({ store, index })).filter(({ store, index }) => {
-    if (filterTasks && !tasks[index]?.count) return false;
+  const visibleStores = stores.map((store, index) => ({ store, index })).filter(({ store }) => {
     const text = [store.store_name, store.store_code, store.locality_name, store.address].join(' ').toLocaleLowerCase('uk-UA');
     return searchWords.every(word => text.includes(word));
   });
@@ -305,20 +298,6 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
           {debtDate && <small>Станом на {debtDate.split('-').reverse().join('.')}</small>}
         </div>
       </div>}
-      {!!stores.length && <section className={styles.taskBar}>
-        <strong>Завдання на день</strong>
-        {!currentMonth ? <span>Виконання доступне за поточний місяць.</span> :
-          pending ? <span>Завантажуємо виконання…</span> : <>
-            {partial ? <span role="status">Частина даних недоступна</span> : <>
-              <b>{taskStores} із {stores.length} ТТ</b>
-              <b>Завдань · {taskCount}</b>
-              <label className={styles.seasonalToggle}><input type="checkbox" checked={onlyTasks}
-                onChange={e => setOnlyTasks(e.target.checked)} />Лише ТТ із завданнями</label>
-            </>}
-            <button type="button" disabled={reports.some(r => r.isFetching)}
-              onClick={() => { if (partial) void data.refetch(); reports.forEach(r => void r.refetch()); }}>Оновити</button>
-          </>}
-      </section>}
       {!weekend && <label className={styles.storeSearch}>
         Пошук торгової точки
         <input type="search" value={storeSearch} onChange={event => updateSettings({ search: event.target.value })}
@@ -334,7 +313,7 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
       {weekend && <p className={styles.empty}><strong>Вихідний</strong> · Маршрути на суботу й неділю не заплановані.</p>}
       {!weekend && !stores.length && (data.isSuccess || (canSelectAgent && filters.isSuccess && !selectedAgent)) &&
         <p className={styles.empty}>На цю дату немає запланованого маршруту.</p>}
-      {!!stores.length && !visibleStores.length && <p className={styles.empty} role="status">{filterTasks && !taskStores ? 'Відкритих завдань немає.' : 'Торгових точок за пошуком не знайдено.'}</p>}
+      {!!stores.length && !visibleStores.length && <p className={styles.empty} role="status">Торгових точок за пошуком не знайдено.</p>}
       {!!visibleStores.length && <div className={styles.stores}>
         {visibleStores.map(({ store, index }) => {
           const task = tasks[index];
