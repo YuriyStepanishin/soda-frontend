@@ -65,19 +65,6 @@ export default function AppShell({
   >('idle');
   const [updateMessage, setUpdateMessage] = useState('');
   const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [photoPercent, setPhotoPercent] = useState<number | null>(null);
-  useEffect(() => {
-    const onPhotoProgress = (event: Event) =>
-      setPhotoPercent((event as CustomEvent<number>).detail);
-    window.addEventListener('soda:laska-photo-progress', onPhotoProgress);
-    return () =>
-      window.removeEventListener('soda:laska-photo-progress', onPhotoProgress);
-  }, []);
-  useEffect(() => {
-    if (photoPercent !== 100) return;
-    const timer = window.setTimeout(() => setPhotoPercent(null), 3000);
-    return () => window.clearTimeout(timer);
-  }, [photoPercent]);
   const compareVersions = (a: string, b: string): number => {
     const parse = (value: string) =>
       /^v?(\d+)\.(\d+)\.(\d+)$/.exec(value.trim())?.slice(1).map(Number);
@@ -284,11 +271,7 @@ export default function AppShell({
           <strong>{isHome ? <>SODA <span style={{color:'var(--go)'}}>GO</span></> : title}</strong>
           <small>{tenant ? tenant.toUpperCase() : 'SODA GO'}</small>
         </div>
-        {photoPercent !== null && (
-          <span className={styles.photoProgress} role="status">
-            Фото {photoPercent}% <progress max={100} value={photoPercent} />
-          </span>
-        )}
+
         <div className={styles.toolbar}>
           <div className={isHome ? undefined : styles.secondaryClock}>
             <DateTime locationUser={locationUser} />

@@ -5,6 +5,7 @@ import { salesOfflineScope } from '../../api/salesOffline';
 import { fetchReceivables } from '../../api/receivables';
 import { useState, type ReactNode } from 'react';
 
+import OfflinePanel from './OfflinePanel';
 import styles from './HomePage.module.css';
 
 const kyivMonth = (time: number) => new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit'}).format(time);
@@ -145,9 +146,9 @@ export default function HomePage({
   const plan = facts.find(f=>f.metric==='grn');
   const percent = plan && plan.target>0 && plan.actual!=null ? Math.round(100*plan.actual/plan.target) : null;
   const money = (v?:number|null)=>v==null?'—':v.toLocaleString('uk-UA',{maximumFractionDigits:2})+' ₴';
-  const [more,setMore]=useState(false);
+
   const withVersion = (iconPath: string) => `${iconPath}?v=${__APP_VERSION__}`;
-  const [section, setSection] = useState<'home' | 'analytics' | 'photos' | 'orders' | 'calendar'>('home');
+  const [section] = useState<'home' | 'analytics' | 'photos' | 'orders' | 'calendar'>('home');
 
   const iconPaths: Record<string, ReactNode> = {
     home: <path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z"/>,
@@ -393,7 +394,7 @@ export default function HomePage({
     <div className={styles.container}>
       {section === 'home' ? (
         <div className={styles.go}>
-          <div className={styles.line}><span>Панель продажів</span><span>{new Date().toLocaleDateString('uk-UA',{day:'numeric',month:'long'})}</span></div>
+          <OfflinePanel key={scope} laska={laska} />
           {laska && canOpenImplementation && <>
             <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<strong>{report.isLoading?'…':money(report.isError?null:report.data?.value.turnover)}</strong></button>
             <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('target')}План <b>{percent==null?'—':percent+'%'}</b>
@@ -410,38 +411,7 @@ export default function HomePage({
             <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Аналітика'}))}>{renderIcon('sales')}Аналітика</button>
             {onOpenCalendar && <button onClick={onOpenCalendar}>{renderIcon('receivables')}Календар</button>}
           </div>
-          <nav className={styles.dock} aria-label="Швидка навігація">
-            <button aria-current={!more?'page':undefined} onClick={()=>{setMore(false);window.scrollTo(0,0)}}>{renderIcon('home')}Головна</button>
-            {canOpenSales && <button onClick={onOpenSales}>{renderIcon('sales')}Продажі</button>}
-            {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('active-customer-base')}Клієнти</button>}
-            <button aria-expanded={more} onClick={()=>{setMore(!more); if(!more) requestAnimationFrame(()=>document.getElementById('go-more')?.scrollIntoView({block:'start'}))}}><span>•••</span>Більше</button>
-          </nav>
-          {more && <section id="go-more" className={styles.grid} aria-label="Розділи SODA">
-          {([
-            ['orders', 'Замовлення', 'У розробці'],
-            ['implementation', 'Виконання', 'План, факт і активні торгові точки'],
-            ['analytics', 'Аналітика', 'Продажі, звіти та показники'],
-            ['dictionaries', 'Довідники', 'Товари, маршрути, обладнання і прайс'],
-            ['receivables', 'Дебіторка', 'Заборгованість та накладні'],
-            ['photos', 'Фотозвіт', 'Створення, галерея та перевірки'],
-            ['calendar', 'Мій календар', onOpenCalendar ? 'Маршрут і торгові точки на день' : 'У розробці'],
-          ] as const).filter(([key]) => key !== 'implementation' || (activeDatabase === 'laska' && canOpenImplementation)).map(([key, label, description]) => (
-            <button key={key} type="button" className={styles.card}
-              disabled={key === 'receivables' && !canOpenReceivables}
-              onClick={() => {
-                setSection('home');
-                if (key === 'implementation') onOpenImplementation();
-                else if (key === 'receivables') onOpenReceivables();
-                else if (key === 'calendar' && onOpenCalendar) onOpenCalendar();
-                else if (key === 'dictionaries') onOpenDictionaries();
-                else window.dispatchEvent(new CustomEvent('soda:open-section', { detail: ({ analytics: 'Аналітика', photos: 'Фотозвіт', orders: 'Замовлення', calendar: 'Мій календар' } as Record<string,string>)[key] }));
-              }}>
-              <span className={styles.iconWrap}>{renderIcon(key === 'implementation' ? 'implementation' : key === 'receivables' ? 'receivables' : key === 'dictionaries' ? 'dictionaries' : key === 'photos' ? 'gallery' : key === 'analytics' ? 'sales' : key === 'calendar' ? 'sales-by-days' : 'dictionaries')}</span>
-              <span className={styles.cardCopy}><strong>{label}</strong><small>{description}</small></span>
-              <span className={styles.arrow} aria-hidden="true">›</span>
-            </button>
-          ))}
-        </section>}
+
         </div>
       ) : (
         <section className={styles.subsection} aria-label="Підрозділи SODA">

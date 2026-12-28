@@ -1,3 +1,4 @@
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { apiGet } from './client';
 import { getAuthSession } from './auth';
 import { API_BASE_URL } from './config';
@@ -18,8 +19,8 @@ export function startBackgroundSalesSync(): () => void {
   type Revision = { revision: number; since: number };
   const completedToday = () => readSalesSettings<string>('history-sync-complete-day') === dayInKyiv();
   const isCurrent = () => !stopped && salesOfflineScope() === scope && navigator.onLine;
-  const run = async () => {
-    if (active || !isCurrent() || Date.now() - lastAttemptAt < 30_000) return;
+  const run = async (manual=false) => {
+    if (active || !isCurrent() || (!manual && Date.now() - lastAttemptAt < 30_000)) return;
     const user = getAuthSession()?.user;
     if (!user) return;
     const tenant = user.role === 'admin' ? localStorage.getItem('activeTenant') : user.tenant;
@@ -30,12 +31,17 @@ export function startBackgroundSalesSync(): () => void {
     const completed = readSalesSettings<string>('history-batch-complete');
     const prior = readSalesSettings<Revision>('history-batch-revision');
     const completeKey = (revision: number) => JSON.stringify([filterKey, revision]);
-    if (tenant !== 'laska' && completedToday()) return;
-    if (tenant === 'laska' && prior && completed === completeKey(prior.revision) &&
+    if (!manual && tenant !== 'laska' && completedToday()) return;
+    if (!manual && tenant === 'laska' && prior && completed === completeKey(prior.revision) &&
         Date.now() - lastRevisionCheck < 60 * 60_000) return;
     lastAttemptAt = Date.now();
     const controller = new AbortController();
     active = controller;
+    const signalState = (state:string) => {
+      if(!stopped && salesOfflineScope()===scope) window.dispatchEvent(new CustomEvent('go:sync',{detail:state}));
+    };
+    signalState('busy');
+    let done=false;
     try {
       // Validate JWT against the live backend; no secret or token is cached in IndexedDB.
       await apiGet('/api/auth/session', { authenticated: true, signal: controller.signal });
@@ -48,7 +54,14 @@ export function startBackgroundSalesSync(): () => void {
         lastRevisionCheck = Date.now();
         snapshot = prior?.revision === response.revision ? prior : { revision: response.revision, since: prior ? Date.now() : 0 };
         saveSalesSettings('history-batch-revision', snapshot);
-        if (completed === completeKey(snapshot.revision)) return;
+        if (prior && response.revision > prior.revision) {
+          saveSalesSettings('go-news',Date.now());
+          window.dispatchEvent(new Event('go:new-data'));
+          if (readSalesSettings<boolean>('go-alerts')) {
+            void LocalNotifications.schedule({notifications:[{id:101,title:'SODA GO',body:'Є нові дані продажів або довідників. Відкрийте застосунок для перегляду.'}]}).catch(()=>{});
+          }
+        }
+        if (completed === completeKey(snapshot.revision) && !manual) { done=true; return; }
       }
       const saved = await savedSalesRequests();
       if (!isCurrent()) return;
@@ -145,23 +158,33 @@ export function startBackgroundSalesSync(): () => void {
       const finalCopies = new Map((await savedSalesRequests()).map(entry => [canonicalUrl(entry.url), entry.savedAt]));
       const detailsStored = [...details.keys()].every(url => freshToday(finalCopies.get(canonicalUrl(url)) ?? 0));
       if (isCurrent() && primaryComplete && primaryStored && detailsComplete && detailsStored) {
+        done=true;
         if (tenant === 'laska' && snapshot) saveSalesSettings('history-batch-complete', completeKey(snapshot.revision));
         else saveSalesSettings('history-sync-complete-day', date);
       }
     } catch { /* Background refresh must not interrupt the user's work. */ }
-    finally { active = null; }
+    finally {
+      active = null;
+      if(done && isCurrent()) saveSalesSettings('go-ready',Date.now());
+      signalState(done?'done':'partial');
+    }
   };
   const start = () => { void run(); };
   const visibility = () => {
     if (!navigator.onLine) active?.abort();
     else if (document.visibilityState === 'visible') start();
   };
+  const manual=()=>{void run(true)};
+  window.addEventListener('go:refresh',manual);
+  const timer=window.setInterval(()=>{if(document.visibilityState==='visible')start()},3600000);
   const first = window.setTimeout(start, 3000);
   window.addEventListener('online', start);
   window.addEventListener('offline', visibility);
   document.addEventListener('visibilitychange', visibility);
   return () => {
     stopped = true;
+    window.clearInterval(timer);
+    window.removeEventListener('go:refresh',manual);
     active?.abort();
     window.clearTimeout(first);
     window.removeEventListener('online', start);

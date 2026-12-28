@@ -14,6 +14,7 @@ initializeTheme();
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      networkMode: 'offlineFirst',
       staleTime: 1000 * 60 * 10,
       gcTime: 1000 * 60 * 30,
       retry: 2,
@@ -32,7 +33,7 @@ const queryClient = new QueryClient({
 // Never persist mutations, authentication, invoice details or photo uploads.
 const persistentReadKeys = new Set([
   'laska-calendar-filters', 'laska-calendar', 'laska-route-sales',
-  'sales-by-days', 'sales-by-days-filters', 'motivation', 'photo-reports', 'receivables', 'equipment-stores',
+  'sales-by-days', 'sales-by-days-filters', 'motivation', 'receivables', 'equipment-stores',
 ]);
 const queryScopes = new WeakMap<object, string>();
 queryClient.getQueryCache().subscribe(event => {
