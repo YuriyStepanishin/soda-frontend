@@ -306,9 +306,6 @@ export default function AppShell({
           <div className={isHome ? undefined : styles.secondaryClock}>
             <DateTime locationUser={locationUser} />
           </div>
-          <div className={back ? styles.desktopTheme : undefined}>
-            <ThemeSwitcher />
-          </div>
           <button
             type="button"
             className={styles.menuButton}
@@ -353,6 +350,10 @@ export default function AppShell({
           </div>
           <div className={styles.menuGroup} onClick={() => setMenuOpen(false)}>
             {account}
+          </div>
+          <div className={styles.menuTheme}>
+            <span>Оформлення</span>
+            <ThemeSwitcher />
           </div>
           <div className={styles.menuUpdate}>
             <button

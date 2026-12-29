@@ -423,7 +423,7 @@ export default function HomePage({
           {laska && (report.isError || report.isSuccess&&!team.length) && <button className={styles.row} onClick={()=>void report.refetch()}>Показники недоступні · Повторити</button>}
 
           <div className={styles.quick}>
-            {canOpenRouteHistory && <button onClick={onOpenRouteHistory}>{renderIcon('pin')}Маршрут</button>}
+            {canOpenDictionaries && <button onClick={onOpenDictionaries}>{renderIcon('dictionaries')}Довідники</button>}
             <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Фотозвіт'}))}>{renderIcon('camera')}Фотозвіт</button>
             <button onClick={()=>window.dispatchEvent(new CustomEvent('soda:open-section',{detail:'Аналітика'}))}>{renderIcon('sales')}Аналітика</button>
             {onOpenCalendar && <button onClick={onOpenCalendar}>{renderIcon('receivables')}Календар</button>}

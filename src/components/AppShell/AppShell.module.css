@@ -232,3 +232,8 @@
   .sidebarLink svg, .sidebarChild svg { flex-basis: 16px; width: 16px; min-width: 16px; height: 16px; }
   .menuLink { min-height: 36px; padding-block: 7px; font-size: 13px; }
 }
+
+.menuTheme { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--soda-border); }
+.menuTheme > span { padding: 0 10px; color: var(--soda-muted); font-size: 13px; }
+.menuTheme .themeLabel { display: inline; }
+.menuTheme .themeSwitch button { min-height: 44px; }
