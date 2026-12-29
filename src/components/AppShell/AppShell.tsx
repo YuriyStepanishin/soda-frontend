@@ -12,6 +12,7 @@ export type NavigationItem = {
   symbol: 'home' | 'sales' | 'days' | 'stores' | 'debt' | 'more';
   onClick: () => void;
   group?:
+    | 'Виконання'
     | 'Аналітика'
     | 'Фотозвіт'
     | 'Дебіторка'
@@ -30,13 +31,14 @@ type Props = {
   viewTitle?: string;
 };
 
-const sections = [
+const allSections = [
   {
     label: 'Замовлення',
     icon: 'dictionaries',
     direct: true,
     inDevelopment: true,
   },
+  { label: 'Виконання', icon: 'implementation', direct: true },
   { label: 'Аналітика', icon: 'sales', direct: false },
   { label: 'Довідники', icon: 'dictionaries', direct: false },
   { label: 'Дебіторка', icon: 'receivables', direct: true },
@@ -51,7 +53,7 @@ const sections = [
 
 export default function AppShell({
   children,
-  items,
+  items: navigationItems,
   active,
   account,
   tenant,
@@ -59,6 +61,14 @@ export default function AppShell({
   navigationKey,
   viewTitle,
 }: Props) {
+  const items = navigationItems.map((item): NavigationItem =>
+    tenant === 'laska' && item.id === 'implementation'
+      ? { ...item, group: 'Виконання' }
+      : item
+  );
+  const sections = allSections.filter(
+    section => section.label !== 'Виконання' || items.some(item => item.group === section.label)
+  );
   const content = useRef<HTMLElement>(null);
   const [updateState, setUpdateState] = useState<
     'idle' | 'checking' | 'ready' | 'current' | 'offline' | 'error'
