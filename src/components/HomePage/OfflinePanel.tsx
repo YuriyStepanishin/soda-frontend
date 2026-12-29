@@ -61,7 +61,7 @@ export default function OfflinePanel({laska}:{laska:boolean}){
         </span>
         <span className={styles.cacheHint}>{busy?'З додатком можна працювати':'Збережені дані доступні'}</span>
       </span>:done?<span className={styles.cacheComplete}>
-        <b>100%</b><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7.5 12 3 3 6-6"/></svg>
+        <b>100%</b><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path className={styles.cacheCheck} pathLength="1" d="m7.5 12 3 3 6-6"/></svg>
       </span>:<>{online?'● Онлайн':'○ Офлайн'} · Офлайн-дані ▾</>}
     </summary>
     <section className={styles.status} aria-label="Офлайн-дані">

@@ -6,6 +6,7 @@ type Rep={code:string;name:string;turnover:number|null;overdue:number;penalty:nu
 import { useState, type ReactNode } from 'react';
 
 import OfflinePanel from './OfflinePanel';
+import AnimatedSales from './AnimatedSales';
 import styles from './HomePage.module.css';
 
 const kyivMonth = (time: number) => new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit'}).format(time);
@@ -416,7 +417,7 @@ export default function HomePage({
           </details>}
           {laska && team.length===1 && <small>{team[0].code} · {team[0].name}</small>}
           {laska && canOpenImplementation && <>
-            <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<strong>{report.isLoading?'…':money(total('turnover'))}</strong></button>
+            <button className={styles.total} onClick={onOpenImplementation}>Продажі за місяць<AnimatedSales key={[scope,kyivMonth(Date.now()),...reps.map(r=>r.code).sort()].join('|')} value={total('turnover')} loading={report.isLoading}/></button>
             <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('target')}Тоннаж, кг <b>{display('kg')}</b></button>
             <button className={styles.row} onClick={canOpenActiveCustomerBase?onOpenActiveCustomerBase:onOpenImplementation}>{renderIcon('active-customer-base')}АКБ <b>{display('tt')}</b></button>
             <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('implementation')}KPI виконано <b>{facts.length ? facts.filter(f=>f.actual!=null&&f.actual>=f.target).length+' / '+facts.length : '—'}</b></button>

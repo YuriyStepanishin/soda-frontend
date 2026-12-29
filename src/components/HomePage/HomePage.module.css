@@ -203,3 +203,22 @@
 .debtValues > span, .debtValues > small { white-space: nowrap; }
 .debtValues > small { font-size: .86em; font-weight: 650; }
 @media (max-width: 440px) { .debtValues { flex-direction: column; align-items: flex-end; } }
+
+/* Short, one-shot motion; no animation when the OS asks for reduced motion. */
+.total strong { font-variant-numeric: tabular-nums; }
+.cacheCheck { stroke-dasharray: 1; stroke-dashoffset: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .cacheComplete { animation: cache-finish .24s ease-out both; }
+  .cacheCheck { animation: cache-check .28s .08s ease-out both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cacheArc { transition: none; }
+}
+@keyframes cache-finish {
+  from { opacity: .25; transform: scale(.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes cache-check {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
