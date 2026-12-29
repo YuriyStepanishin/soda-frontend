@@ -1,3 +1,4 @@
+import { android } from '../api/androidSales';
 import { useEffect, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 
@@ -107,6 +108,12 @@ export default function AppUpdateNotice() {
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
+    if (android) {
+      // The installed APK already includes its assets. Remove only service worker
+      // registration; the SQLite and photo outbox databases remain untouched.
+      void navigator.serviceWorker.getRegistration().then(reg => reg?.unregister()).catch(()=>{});
+      return;
+    }
     notify = ready => setUpdateReady(ready);
     if (!apply) {
       lastCheck = Date.now();

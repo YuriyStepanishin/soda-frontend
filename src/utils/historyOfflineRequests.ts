@@ -53,9 +53,18 @@ export function historyDetailBatches(urls: string[]): Array<{ url: string; detai
   });
 }
 
-// Replicate the existing single-outlet response exactly, with the catalog
-// included once for each unused grouping, so the offline reader is unchanged.
-export function splitHistoryBatch(batch: HistoryBatch, details: string[]) {
+// Rebuild exact detail response from stored sparse data and one shared catalog.
+export function withHistoryCatalog(items: HistoryItem[], catalogItems: HistoryItem[]) {
+  const keyFor = (item: HistoryItem) => JSON.stringify(HISTORY_DETAIL_FIELDS.split(',').map(field => item[field]));
+  const result = [...items];
+  const existing = new Set(items.map(keyFor));
+  for (const item of catalogItems) {
+    const key = keyFor(item);
+    if (!existing.has(key)) { existing.add(key); result.push(item); }
+  }
+  return result;
+}
+export function splitHistoryBatch(batch: HistoryBatch, details: string[], compact = false) {
   if (batch?.success !== true || !Array.isArray(batch.periods) || !Array.isArray(batch.catalogItems) ||
       !Array.isArray(batch.stores)) throw new Error('Неповний пакет історії');
   const byCode = new Map(batch.stores.map(store => [String(store.code), store]));
@@ -63,13 +72,7 @@ export function splitHistoryBatch(batch: HistoryBatch, details: string[]) {
     const code = new URL(url).searchParams.get('storeCode');
     const store = byCode.get(code ?? '');
     if (!store || !Array.isArray(store.items)) throw new Error('У пакеті немає торгової точки');
-    const keyFor = (item: HistoryItem) => JSON.stringify(HISTORY_DETAIL_FIELDS.split(',').map(field => item[field]));
-    const items = [...store.items];
-    const existing = new Set(items.map(keyFor));
-    for (const item of batch.catalogItems) {
-      const key = keyFor(item);
-      if (!existing.has(key)) { existing.add(key); items.push(item); }
-    }
+    const items = compact ? store.items : withHistoryCatalog(store.items,batch.catalogItems);
     return { url, data: { success: true, periods: batch.periods,
       summary: { allStores: 1, withoutHistory: store.hasHistory ? 0 : 1 },
       filters: { departments: [], agents: [], route: '' },

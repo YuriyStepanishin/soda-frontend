@@ -38,7 +38,7 @@ export default function OfflinePanel({laska}:{laska:boolean}){
     <summary>{online?'● Онлайн':'○ Офлайн'} · {state==='busy'?'Оновлення…':state==='partial'?'Оновлено частково':ready?'Оновлено '+when(ready):'Офлайн-дані'} ▾</summary>
     <section className={styles.status} aria-label="Офлайн-дані">
     <strong role="status" style={{color:online?'var(--go)':'var(--gold)'}}>{online?'● Онлайн':'● Офлайн · збережені дані'}</strong>
-    <button disabled={!online||packing} onClick={()=>window.dispatchEvent(new Event('go:refresh'))}>{packing?pack?.label+'…':'Зберегти офлайн'}</button>
+    <button disabled={!online||packing||state==='busy'} onClick={()=>window.dispatchEvent(new Event('go:refresh'))}>{packing?pack?.label+'…':'Зберегти офлайн'}</button>
     {laska && <button onClick={toggle} aria-pressed={alerts}>Сповіщення {alerts?'увімк.':'вимк.'}</button>}
     <small aria-live="polite">{progress?.total ? 'Історія ТТ · '+progress.completed+' / '+progress.total+' · '+when(progress.savedAt) : ready?'Синхронізовано · '+when(ready):'Історія ТТ ще не підтверджена'}</small>
     {state==='partial' && <small>Дані оновлено не повністю. Спробуйте ще раз.</small>}

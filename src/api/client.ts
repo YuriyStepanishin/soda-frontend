@@ -1,5 +1,5 @@
 import { API_BASE_URL, AUTH_TOKEN_KEY, AUTH_USER_KEY } from './config';
-import { offlineSalesGet } from './salesOffline';
+import { offlineSalesGet, markSalesChanged } from './salesOffline';
 
 type QueryValue = string | number | boolean | undefined | null;
 
@@ -147,7 +147,9 @@ export async function apiPostJson<TResponse, TBody>(
     signal: options?.signal,
   });
 
-  return parseResponse<TResponse>(response);
+  const result = await parseResponse<TResponse>(response);
+  if (/^\/api\/(laska|motivation|sales)\//.test(path)) markSalesChanged();
+  return result;
 }
 
 export async function apiPostFormData<TResponse>(
@@ -169,7 +171,9 @@ export async function apiPostFormData<TResponse>(
     body,
   });
 
-  return parseResponse<TResponse>(response);
+  const result = await parseResponse<TResponse>(response);
+  if (/^\/api\/(laska|motivation|sales)\//.test(path)) markSalesChanged();
+  return result;
 }
 
 export async function apiPutJson<TResponse, TBody>(
@@ -181,7 +185,9 @@ export async function apiPutJson<TResponse, TBody>(
     const token = getToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
   }
-  return parseResponse<TResponse>(await fetch(buildUrl(path), {
+  const result = await parseResponse<TResponse>(await fetch(buildUrl(path), {
     method: 'PUT', headers, body: JSON.stringify(body),
   }));
+  markSalesChanged();
+  return result;
 }

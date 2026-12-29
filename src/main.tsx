@@ -6,9 +6,22 @@ import App from './App';
 import AppUpdateNotice from './components/AppUpdateNotice';
 import './index.css';
 import { initializeTheme } from './theme/theme';
-import { readSalesSettings, saveSalesSettings, salesOfflineScope } from './api/salesOffline';
+import { readSalesSettings, saveSalesSettings, salesOfflineScope, CACHE_REFRESH_EVENT } from './api/salesOffline';
 
 initializeTheme();
+const readKeyPrefixes = (path: string): string[] => {
+  if (path.startsWith('/api/laska/plan-targets')) return ['go-team','laska-plan-targets','laska-plan-agents','laska-execution'];
+  if (path.startsWith('/api/laska/calendar')) return ['laska-calendar','laska-calendar-filters'];
+  if (path.startsWith('/api/laska/receivables')) return ['receivables','receivable-invoice'];
+  if (path.startsWith('/api/laska/equipment')) return ['equipment-stores'];
+  if (path.startsWith('/api/laska/route-sales')) return ['laska-route-sales','laska-route-sales-groups','laska-territory','laska-territory-filters','laska-territory-store'];
+  if (path.startsWith('/api/sales/route-history')) return ['sales'];
+  if (path.startsWith('/api/sales/by-days')) return ['sales-by-days','sales-by-days-filters'];
+  if (path.startsWith('/api/sales')) return ['sales','sales-filters','home-sales-preview'];
+  if (path.startsWith('/api/motivation')) return ['motivation'];
+  if (path.startsWith('/api/laska/photo-reports')) return ['/api/laska/photo-reports','photo-reports'];
+  return [];
+};
 
 // Shared query client for all screens: controls caching, retries, and stale data strategy.
 const queryClient = new QueryClient({
@@ -27,6 +40,14 @@ const queryClient = new QueryClient({
       },
     },
   },
+});
+
+// Background cache updates re-render only the corresponding active screen.
+window.addEventListener(CACHE_REFRESH_EVENT, event => {
+  const prefixes = readKeyPrefixes((event as CustomEvent<string>).detail);
+  if (prefixes.length) void queryClient.invalidateQueries({
+    predicate: query => prefixes.includes(String(query.queryKey[0])), refetchType: 'active',
+  });
 });
 
 // Persist only reviewed read-only queries, using the existing session/tenant/role scope.

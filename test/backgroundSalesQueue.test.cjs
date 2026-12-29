@@ -91,3 +91,13 @@ test('batch splits into exact existing offline responses, including empty and mi
   assert.equal(split[1].data.stores[0].items.length,2);
   assert.throws(()=>historyExports.splitHistoryBatch({...batch,stores:batch.stores.slice(0,1)},detailUrls),/немає торгової точки/);
 });
+
+test('compact history keeps only purchased rows, with exact catalog reconstruction', () => {
+  const urls=historyExports.historyDetailRequests('https://soda.test/api/sales/route-history?period=4weeks&view=stores',[{code:'A'}]);
+  const p={group:'A',subgroup:'x',tm:'x',packing:'x'};
+  const batch={success:true,periods:['1'],catalogItems:[{...p,quantity:0},{...p,group:'B',quantity:0}],stores:[{code:'A',name:'A',hasHistory:true,items:[{...p,quantity:7}]}]};
+  const compact=historyExports.splitHistoryBatch(batch,urls,true)[0].data.stores[0].items;
+  const complete=historyExports.splitHistoryBatch(batch,urls)[0].data.stores[0].items;
+  assert.equal(compact.length,1);
+  assert.deepEqual(historyExports.withHistoryCatalog(compact,batch.catalogItems),complete);
+});

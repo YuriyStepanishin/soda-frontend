@@ -295,3 +295,18 @@ test('IndexedDB integration: reload, role/tenant isolation, cancellation and log
     await offline.clearSalesOffline();
   });
 });
+
+test('GO cached read returns before the blocked network and schedules only the eligible refresh', async () => {
+  const { args, records } = fixture();
+  await core.cachedRead(args);
+  let queued = 0, calls = 0;
+  const result = await core.cachedRead({...args, preferCache: entry => {
+    assert.equal(entry.scope,args.scope); queued++;
+  },load: async () => {calls++; throw Error('network must not block cached read')}});
+  assert.equal(result.totals.amount,42);
+  assert.equal(queued,1);
+  assert.equal(calls,0);
+  const edited = await core.cachedRead({...args, preferCache:()=>{throw Error('must not replay after local edit')},acceptPreferred:()=>false,load:async()=>({rows:[],totals:{amount:43}})});
+  assert.equal(edited.totals.amount,43);
+  assert.equal(records.get(args.key).data.totals.amount,43);
+});

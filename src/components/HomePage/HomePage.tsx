@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { android, serial, sqlite } from '../../api/androidSales';
 import { ApiError, apiGet } from '../../api/client';
-import { salesOfflineScope, readSalesSettings, saveSalesSettings } from '../../api/salesOffline';
+import { salesOfflineScope, readSalesSettings, saveSalesSettings, getSalesReadStatuses } from '../../api/salesOffline';
 type Rep={code:string;name:string;turnover:number|null;overdue:number;penalty:number;facts:{scope:string;metric:string;target:number;actual:number|null}[]};
 import { useState, type ReactNode } from 'react';
 
@@ -14,9 +14,13 @@ async function snapshot<T>(scope:string|null, name:string, signal:AbortSignal, r
   const key = scope+'\nhttps://soda.invalid/dashboard/'+name;
   const current = () => !!scope && !signal.aborted && salesOfflineScope()===scope;
   try {
-    if (!navigator.onLine) throw new TypeError('Офлайн');
     const value = await read();
-    const savedAt = Date.now();
+    const status=getSalesReadStatuses(['/api/laska/plan-targets/dashboard'])[0];
+    const savedAt = status?.savedAt ?? Date.now();
+    if(status?.source==='device') {
+      if(!current())throw new DOMException('Сесію змінено','AbortError');
+      return {value,savedAt,local:true};
+    }
     if (android && scope && current()) {
       await serial(async()=>{
         if(current()) await sqlite.save([{key,scope,savedAt,data:value,bytes:JSON.stringify(value).length*2}]);
@@ -30,7 +34,7 @@ async function snapshot<T>(scope:string|null, name:string, signal:AbortSignal, r
       await serial(()=>sqlite.remove('id',key)).catch(()=>{});
       throw error;
     }
-    if(!(error instanceof TypeError || error instanceof ApiError)) throw error;
+    if(!(error instanceof TypeError || error instanceof ApiError || !navigator.onLine)) throw error;
     const row=await sqlite.get(key);
     if(!current() || !row || row.scope!==scope || Date.now()-row.savedAt>7*86400000 ||
        (kyivMonth(row.savedAt)!==kyivMonth(Date.now()))) throw error;
@@ -137,7 +141,7 @@ export default function HomePage({
     enabled:!!scope && laska && (canOpenImplementation || canOpenReceivables),
     networkMode:'always', refetchOnReconnect:'always', staleTime:60000, retry:1,
     queryFn:({signal})=>snapshot(scope,'team-v1',signal,()=>apiGet<{team:Rep[]}>(
-      '/api/laska/plan-targets/dashboard',{authenticated:true,signal,forceRefresh:true}))
+      '/api/laska/plan-targets/dashboard',{authenticated:true,signal}))
   });
   const [selection,setSelection]=useState(()=>readSalesSettings<string[]>('dashboard-team'));
   const team=report.isError ? [] : report.data?.value.team ?? [];

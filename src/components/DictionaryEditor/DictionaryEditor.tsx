@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { API_BASE_URL, AUTH_TOKEN_KEY } from '../../api/config';
 import { queryKeys } from '../../api/queryKeys';
-import { readSalesSettings, saveSalesSettings, salesOfflineScope } from '../../api/salesOffline';
+import { readSalesSettings, saveSalesSettings, salesOfflineScope, markSalesChanged } from '../../api/salesOffline';
 import EquipmentPage from '../EquipmentPage/EquipmentPage';
 import AppDialog from '../Navigation/AppDialog';
 import PriceDirectory, { type PriceSnapshot } from './PriceDirectory';
@@ -43,6 +43,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
   });
   const json = await response.json();
   if (!response.ok) throw Object.assign(new Error(json.message || 'Помилка сервера'), { status: response.status });
+  markSalesChanged();
   return json as T;
 }
 

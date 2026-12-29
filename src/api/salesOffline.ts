@@ -1,6 +1,6 @@
 import { android, sqlite, serial } from './androidSales';
 import Dexie, { type Table } from 'dexie';
-import { completeHistoryDetailUrl } from '../utils/historyOfflineRequests';
+import { completeHistoryDetailUrl, withHistoryCatalog, type HistoryItem, type BatchStore } from '../utils/historyOfflineRequests';
 import { API_BASE_URL, AUTH_TOKEN_KEY, AUTH_USER_KEY } from './config';
 import { cachedRead, OFFLINE_MAX_AGE, type OfflineEntry, type ReadStatus } from '../utils/offlineReadCache';
 
@@ -12,7 +12,24 @@ class SalesOfflineDB extends Dexie {
   }
 }
 const db = new SalesOfflineDB();
-const getEntry = (key: string) => android ? sqlite.get(key) : db.entries.get(key);
+const rawEntry = (key: string) => android ? sqlite.get(key) : db.entries.get(key);
+const catalogMemory = new Map<string, HistoryItem[]>();
+async function getEntry(key: string): Promise<OfflineEntry | undefined> {
+  const entry = await rawEntry(key);
+  if (!entry || !entry.data || typeof entry.data !== 'object' || !('goCatalogKey' in entry.data)) return entry;
+  const { goCatalogKey, ...data } = entry.data as {goCatalogKey:string; stores: BatchStore[]};
+  if (!goCatalogKey.startsWith(entry.scope+'\n')) return;
+  // Read the shared catalog from SQLite, not duplicate zero rows in every TT.
+  const catalog = await rawEntry(goCatalogKey);
+  if (!catalog || catalog.scope !== entry.scope || catalog.savedAt !== entry.savedAt || !Array.isArray(catalog.data)) return;
+  let items = catalogMemory.get(goCatalogKey);
+  if (!items) {
+    items = catalog.data as HistoryItem[];
+    catalogMemory.set(goCatalogKey,items);
+    if(catalogMemory.size>4)catalogMemory.delete(catalogMemory.keys().next().value!);
+  }
+  return { ...entry, data: { ...data, stores: data.stores.map(store => ({ ...store, items:withHistoryCatalog(store.items,items!) })) } };
+}
 const write = (work: () => Promise<void>) => android ? serial(work) : db.transaction('rw', db.entries, work);
 type Visitor = (entry: Omit<OfflineEntry, 'data'>) => void;
 async function eachEntry(visit: Visitor, scope?: string) {
@@ -23,18 +40,43 @@ async function eachEntry(visit: Visitor, scope?: string) {
 export const OFFLINE_SESSION_KEY = 'soda:offline-session';
 let generation = 0;
 const lastPruneAt = new Map<string, number>();
+const refreshing = new Map<string, Promise<unknown>>();
+const attempted = new Map<string, number>();
+let refreshTail = Promise.resolve();
+let bulkSync = 0;
+// Serialize bulk sync with opportunistic cache updates. Foreground cache hits
+// never wait on this queue; explicit uncached user queries are still allowed.
+export async function beginBulkSync(): Promise<() => void> {
+  bulkSync++;
+  await refreshTail;
+  return () => {bulkSync=Math.max(0,bulkSync-1)};
+}
+export const CACHE_REFRESH_EVENT = 'go:cache-refreshed';
+const freshFor = (path: string) =>
+  path.startsWith('/api/admin/dictionaries') || path.endsWith('/filters') || path.endsWith('/price') ? 60 * 60_000 : 10 * 60_000;
+// Local mutations must not be masked by a cached GET.
+export function markSalesChanged() {
+  if (android) saveSalesSettings('go-local-change', Date.now());
+}
+function minimumSavedAt() {
+  return Math.max(readSalesSettings<number>('go-local-change') ?? 0,
+    readSalesSettings<{ since: number }>('history-batch-revision')?.since ?? 0);
+}
+export function isFreshSnapshot(path: string, savedAt: number) {
+  return savedAt >= minimumSavedAt() && savedAt <= Date.now() && Date.now() - savedAt < freshFor(path);
+}
 const additional = new Set([
   '/api/sales','/api/sales/summary','/api/sales/stores','/api/sales/products','/api/sales/compare','/api/sales/dates','/api/sales/hierarchy',
   '/api/motivation/state','/api/motivation/history',
   '/api/laska/calendar','/api/laska/calendar/filters','/api/laska/receivables','/api/laska/equipment/stores',
-  '/api/laska/plan-targets','/api/laska/plan-targets/agents','/api/laska/plan-targets/execution',
+  '/api/laska/plan-targets','/api/laska/plan-targets/agents','/api/laska/plan-targets/execution','/api/laska/plan-targets/dashboard',
   '/api/laska/dictionary/price','/api/laska/photo-reports/stores','/api/laska/photo-reports/filters',
   '/api/laska/photo-reports/grouped','/api/laska/photo-reports/stats',
   '/api/admin/dictionaries/routes','/api/admin/dictionaries/products','/api/admin/dictionaries/routes/outside',
   '/api/admin/dictionaries/products/filters','/api/admin/dictionaries/routes/filters'
 ]);
 const extraRead=(path:string)=>additional.has(path)||/^\/api\/laska\/receivables\/invoices\/\d+$/.test(path);
-const cacheCategory = (path: string) => extraRead(path) ? 'sections' : path === '/api/sales/route-history' ? 'history' : path.startsWith('/api/laska/route-sales') ? 'analytics' : 'sales';
+const cacheCategory = (path: string) => extraRead(path) ? 'sections' : path.startsWith('/api/sales/route-history') ? 'history' : path.startsWith('/api/laska/route-sales') ? 'analytics' : 'sales';
 const PRUNE_INTERVAL_MS = 15 * 60 * 1000;
 const statuses = new Map<string, ReadStatus>();
 const paths = new Set(['/api/sales/report', '/api/sales/filters', '/api/sales/by-days', '/api/sales/by-days/filters', '/api/sales/route-history', '/api/laska/route-sales', '/api/laska/route-sales/groups', '/api/laska/route-sales/territory', '/api/laska/route-sales/territory/filters']);
@@ -135,6 +177,9 @@ export async function savedSalesRequests(): Promise<Array<{ url: string; savedAt
 
 export async function clearSalesOffline(): Promise<void> {
   generation++;
+  catalogMemory.clear();
+  attempted.clear();
+  refreshing.clear();
   statuses.clear();
   emit();
   try {
@@ -149,7 +194,7 @@ export async function clearSalesOffline(): Promise<void> {
 async function pruneCategory(category: 'history' | 'analytics' | 'sales' | 'sections'): Promise<void> {
   // Avoid scanning the entire offline database after every downloaded store.
   // Prune periodically while retaining the existing 200MB history budget.
-  if (category === 'analytics' || Date.now() - (lastPruneAt.get(category) ?? 0) >= PRUNE_INTERVAL_MS) {
+  if (Date.now() - (lastPruneAt.get(category) ?? 0) >= PRUNE_INTERVAL_MS) {
     if (android) await sqlite.remove('stamp', Date.now() - OFFLINE_MAX_AGE);
     else await db.entries.where('savedAt').below(Date.now() - OFFLINE_MAX_AGE).delete();
     const all: Pick<OfflineEntry, 'key' | 'bytes'>[] = [];
@@ -158,6 +203,7 @@ async function pruneCategory(category: 'history' | 'analytics' | 'sales' | 'sect
         if (cacheCategory(new URL(item.key.slice(item.scope.length + 1)).pathname) === category) all.push({ key: item.key, bytes: item.bytes });
       } catch { /* Ignore malformed legacy keys. */ }
     });
+    if(category==='history') all.sort((a,b)=>Number(a.key.includes('/route-history/catalog/'))-Number(b.key.includes('/route-history/catalog/')));
     const maxBytes = (category === 'sections' ? 128 : category === 'history' ? 200 : category === 'analytics' ? 160 : 25) * 1024 * 1024;
     const maxEntries = category === "sections" ? 12000 : category === 'history' ? 10000 : category === 'analytics' ? 200 : 50;
     let size = all.reduce((sum, item) => sum + item.bytes, 0);
@@ -175,21 +221,24 @@ async function pruneCategory(category: 'history' | 'analytics' | 'sales' | 'sect
 
 // Save the same exact per-outlet keys consumed by the existing offline reader.
 export async function saveHistoryBatch(
-  scope: string, entries: Array<{ url: string; data: unknown }>, signal: AbortSignal,
+  scope: string, entries: Array<{ url: string; data: unknown }>, signal: AbortSignal, catalogItems?: HistoryItem[],
 ): Promise<void> {
   const started = generation;
   const current = () => !signal.aborted && generation === started && salesOfflineScope() === scope;
   if (!current()) throw new DOMException('Запит скасовано', 'AbortError');
   const savedAt = Date.now();
+  const catalogKey = catalogItems ? `${scope}\n${new URL('/api/sales/route-history/catalog/'+crypto.randomUUID(),API_BASE_URL)}` : null;
   const records = entries.map(({ url, data }) => {
     const parsed = new URL(url);
     if (parsed.origin !== new URL(API_BASE_URL).origin || parsed.pathname !== '/api/sales/route-history' ||
         parsed.searchParams.get('view') !== 'details') throw new Error('Некоректний ключ історії');
     parsed.searchParams.sort();
+    if (catalogKey && data && typeof data === 'object') data = {...data,goCatalogKey:catalogKey};
     const bytes = new Blob([JSON.stringify(data)]).size;
     if (bytes > 8 * 1024 * 1024) throw new Error('Звіт завеликий для збереження');
     return { key: `${scope}\n${parsed}`, scope, savedAt, data, bytes };
   });
+  if(catalogKey && catalogItems) records.push({key:catalogKey,scope,savedAt,data:catalogItems,bytes:new Blob([JSON.stringify(catalogItems)]).size});
   await write(async () => {
     if (!current()) throw new DOMException('Запит скасовано', 'AbortError');
     if (android) await sqlite.save(records);
@@ -216,6 +265,32 @@ export async function offlineSalesGet<T>(
     for (const [k,v] of canonicalUrl.searchParams) if(v==='') canonicalUrl.searchParams.delete(k);
   }
   const key = `${scope}\n${canonicalUrl}`;
+  // Coalesce background refreshes by exact scoped key. A detached request must
+  // never publish after logout or a change of company.
+  const refreshLater = (entry: OfflineEntry) => {
+    if (bulkSync || isFreshSnapshot(pathname, entry.savedAt) || refreshing.has(key) ||
+        Date.now() - (attempted.get(key) ?? 0) < 60_000) return;
+    attempted.set(key, Date.now());
+    if (attempted.size > 500) attempted.delete(attempted.keys().next().value!);
+    const job = refreshTail.then(async () => {
+      if (bulkSync || !isCurrent() || !navigator.onLine) return;
+      const latest = await getEntry(key).catch(() => undefined);
+      if (latest && isFreshSnapshot(pathname, latest.savedAt)) return;
+      try {
+        await offlineSalesGet<T>(path, url, headers, undefined, parse, true);
+        const status = statuses.get(`${scope}\n${canonicalPath(url)}`);
+        if (isCurrent() && status?.source === 'network' && !status.storageFailed)
+          window.dispatchEvent(new CustomEvent(CACHE_REFRESH_EVENT, { detail: pathname }));
+      } catch (error) {
+        const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 0;
+        if ((status === 401 || status === 403) && salesOfflineScope() === scope)
+          window.dispatchEvent(new Event('soda:session-expired'));
+      }
+    });
+    refreshing.set(key, job);
+    refreshTail = job.catch(() => {});
+    void job.finally(() => { if (refreshing.get(key) === job) refreshing.delete(key); }).catch(() => {});
+  };
   // History is imported at most daily. Reuse today's IndexedDB snapshot for
   // identical parameters instead of issuing repeat online requests.
   if (!forceRefresh && pathname === '/api/sales/route-history' && navigator.onLine && !signal?.aborted) {
@@ -224,7 +299,7 @@ export async function offlineSalesGet<T>(
     const complete = completeUrl ? await getEntry(`${scope}\n${completeUrl}`).catch(() => undefined) : undefined;
     const existing = complete && (!exact || complete.savedAt > exact.savedAt) ? complete : exact;
     const kyivDay = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
-    const minSavedAt = readSalesSettings<{ since: number }>('history-batch-revision')?.since ?? 0;
+    const minSavedAt = minimumSavedAt();
     if (isCurrent() && !signal?.aborted && existing?.scope === scope && existing.savedAt >= minSavedAt &&
         existing.savedAt <= Date.now() && kyivDay(existing.savedAt) === kyivDay(Date.now())) {
       statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
@@ -238,7 +313,7 @@ export async function offlineSalesGet<T>(
     const now = Date.now();
     const day = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
     if (isCurrent() && !signal?.aborted && existing?.scope === scope &&
-        existing.savedAt <= now && now - existing.savedAt < 5 * 60_000 && day(existing.savedAt) === day(now)) {
+        existing.savedAt >= minimumSavedAt() && existing.savedAt <= now && now - existing.savedAt < 5 * 60_000 && day(existing.savedAt) === day(now)) {
       statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
       emit();
       return existing.data as T;
@@ -246,6 +321,8 @@ export async function offlineSalesGet<T>(
   }
   return cachedRead<T>({
     key, scope, signal, isCurrent,
+    preferCache: android && !forceRefresh ? entry => refreshLater(entry) : undefined,
+    acceptPreferred: entry => entry.savedAt >= (readSalesSettings<number>('go-local-change') ?? 0),
     isOffline: () => navigator.onLine === false,
     storage: {
       get: async key => {

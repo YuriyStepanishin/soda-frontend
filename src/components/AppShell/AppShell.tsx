@@ -1,3 +1,4 @@
+import { android } from '../../api/androidSales';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import DateTime from '../DateTime/DateTime';
 import ThemeSwitcher from './ThemeSwitcher';
@@ -97,6 +98,11 @@ export default function AppShell({
       return;
     }
     setUpdateState('checking');
+    if (android) {
+      setUpdateState('current');
+      setUpdateMessage('SODA GO '+__APP_VERSION__+'. Оновлення встановлюється новим APK поверх поточного.');
+      return;
+    }
     setUpdateMessage(updateAvailable ? 'Встановлюємо оновлення…' : 'Перевіряємо версію на сервері…');
     manualUpdateMode(true);
     try {

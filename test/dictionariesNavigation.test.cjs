@@ -9,7 +9,8 @@ test('home and general menu use the same dictionary landing instead of opening p
   const home = readSource('components/HomePage/HomePage.tsx');
   const app = readSource('App.tsx');
   const shell = readSource('components/AppShell/AppShell.tsx');
-  assert.match(home, /key === 'dictionaries'\) onOpenDictionaries\(\)/);
+  assert.match(home, /key:\s*'dictionaries',[\s\S]*?onClick:\s*onOpenDictionaries/);
+  assert.match(home, /<button onClick=\{onOpenDictionaries\}>/);
   assert.match(app, /onOpenDictionaries=\{\(\) =>\s*runProtectedAction\(\(\) =>\s*window\.dispatchEvent\(\s*new CustomEvent\('soda:open-section', \{ detail: 'Довідники' \}\)/);
   assert.match(shell, /label: 'Довідники', icon: 'dictionaries', direct: false/);
   assert.match(shell, /showSectionLanding\(\(event as CustomEvent<string>\)\.detail\)/);

@@ -208,7 +208,7 @@ export default function TerritorySalesPage({ email }: { email: string }) {
   const reportScope = submitted?.scope ?? scope;
   const filters = useQuery({
     queryKey: ['laska-territory-filters', email, 3],
-    queryFn: ({ signal }) => apiGet<TerritoryFilters>(endpoint + '/filters', { authenticated: true, signal, query: { revision: '3' }, forceRefresh: true }),
+    queryFn: ({ signal }) => apiGet<TerritoryFilters>(endpoint + '/filters', { authenticated: true, signal, query: { revision: '3' } }),
     staleTime: 5 * 60_000,
     networkMode: 'offlineFirst',
     retry: false,

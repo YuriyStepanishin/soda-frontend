@@ -161,7 +161,7 @@ export default function App() {
   useEffect(() => {
     if (!email || !activeDatabase) return;
     const refresh = () => {
-      for(const key of ['go-execution','go-debt','laska-execution','laska-calendar'])
+      for(const key of ['go-team','go-execution','go-debt','laska-execution','laska-calendar','receivables','laska-route-sales','laska-territory'])
         void queryClient.invalidateQueries({queryKey:[key]});
     };
     if(activeDatabase==='laska') {

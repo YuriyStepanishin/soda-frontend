@@ -149,9 +149,9 @@ export default function ReceivablesPage({ onBack, store }: {
       }
       return { ...firstPage, rows };
     },
-    staleTime: 0,
-    refetchInterval: 60000,
-    refetchOnWindowFocus: true,
+    staleTime: 10 * 60_000,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
   });
   const importer = useMutation({
     mutationFn: importReceivables,

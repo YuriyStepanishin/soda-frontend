@@ -27,6 +27,9 @@ export async function cachedRead<T>(args: {
   signal?: AbortSignal;
   now?: () => number;
   onStatus: (status: ReadStatus) => void;
+  // Android only: return a valid snapshot immediately and schedule a stale refresh.
+  preferCache?: (entry: OfflineEntry) => void;
+  acceptPreferred?: (entry: OfflineEntry) => boolean;
 }): Promise<T> {
   const now = args.now ?? Date.now;
   let storageFailed = false;
@@ -45,6 +48,10 @@ export async function cachedRead<T>(args: {
   };
   assertCurrent();
   if (args.isOffline()) return replay();
+  if (args.preferCache && entry && (args.acceptPreferred?.(entry) ?? true) && entry.scope === args.scope && entry.savedAt <= now() && now() - entry.savedAt <= OFFLINE_MAX_AGE) {
+    args.preferCache(entry);
+    return replay();
+  }
   let data: T;
   try {
     data = await args.load(Boolean(entry && entry.scope === args.scope && now() - entry.savedAt <= OFFLINE_MAX_AGE));
