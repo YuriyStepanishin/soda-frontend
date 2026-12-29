@@ -13,6 +13,7 @@ import {
 } from '../../api/receivables';
 import Loader from '../Loader/Loader';
 import Modal from '../Navigation/Modal';
+import { formatDebtShare } from '../../utils/debtShare';
 import styles from './ReceivablesPage.module.css';
 const labels: Record<DebtStatus, string> = {
   current: 'Поточна',
@@ -230,18 +231,23 @@ export default function ReceivablesPage({ onBack, store }: {
           {[
             ['Сальдо', data.totals.balance],
             ['Борг', data.totals.debt],
-            ['Прострочка 14+', data.totals.overdue],
-            ['Сальдо 21+', data.totals.penalty],
+            ['Прострочка 14+', data.totals.overdue, 'overdue'],
+            ['Сальдо 21+', data.totals.penalty, 'penalty'],
             [
               'Штраф ТП · 1%',
               data.totals.penaltyAmount ??
                 Math.round(data.totals.penalty * 100 * 0.01) / 100,
             ],
             ['Переплата', data.totals.prepayment],
-          ].map(([label, value]) => (
+          ].map(([label, value, kind]) => (
             <article key={label}>
               <span>{label}</span>
-              <strong>{currency(Number(value)).replace(/\s(?=[^\d\s]+$)/u, ' ')}</strong>
+              <strong>
+                {currency(Number(value)).replace(/\s(?=[^\d\s]+$)/u, ' ')}
+                {kind && <span className={`${styles.debtShare} ${kind === 'overdue' ? styles.overdueShare : styles.penaltyShare}`} title="Частка від загальної суми боргу">
+                  {' '}({formatDebtShare(Number(value), data.totals.debt)})
+                </span>}
+              </strong>
             </article>
           ))}
         </section>

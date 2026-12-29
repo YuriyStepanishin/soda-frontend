@@ -91,3 +91,9 @@
 :global(dialog):has(.invoiceItems) > div > :not(.invoiceItems) { flex-shrink: 0; }
 .invoiceItems { flex: 1 1 auto; min-height: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .invoiceItems th { position: sticky; top: 0; z-index: 1; }
+
+/* Share of gross positive debt, not net balance after prepayments. */
+.summary .debtShare { font-size: .82em; white-space: nowrap; overflow-wrap: normal; }
+.summary .overdueShare { color: var(--soda-warning); }
+.summary .penaltyShare { color: #ff9cb3; }
+:global(:root[data-theme='light']) .summary .penaltyShare { color: #a1283a; }
