@@ -1,4 +1,6 @@
 import {preparePack} from './offlinePack';
+import {clearLiveCacheProgress,publishCacheProgress} from './goCacheProgress';
+import {cacheProgressPercent,type CachePhase,type CacheProgress} from '../utils/goCacheProgress';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { apiGet } from './client';
 import { getAuthSession } from './auth';
@@ -44,6 +46,14 @@ export function startBackgroundSalesSync(): () => void {
       if(!stopped && salesOfflineScope()===scope) window.dispatchEvent(new CustomEvent('go:sync',{detail:state}));
     };
     signalState('busy');
+    const withPack=manual&&tenant==='laska'&&['admin','manager','agent','supervisor'].includes(user.role);
+    let currentProgress:CacheProgress={status:'busy',percent:0,label:'Перевірка даних'};
+    const reportProgress=(phase:CachePhase,label:string,completed=0,total=0)=>{
+      if(stopped||controller.signal.aborted||salesOfflineScope()!==scope)return;
+      currentProgress={status:'busy',percent:Math.max(currentProgress.percent,cacheProgressPercent(phase,withPack,completed,total)),label,completed,total};
+      publishCacheProgress(scope,currentProgress);
+    };
+    publishCacheProgress(scope,currentProgress);
     let done=false;
     let releaseBulk: (()=>void)|undefined;
     try {
@@ -69,9 +79,10 @@ export function startBackgroundSalesSync(): () => void {
         }
         if (completed === completeKey(snapshot.revision) && !manual) { done=true; return; }
       }
-      const packComplete = !manual || tenant !== 'laska' || await preparePack(controller.signal,date);
+      const packComplete = !manual || tenant !== 'laska' || await preparePack(controller.signal,date,(label,completed,total)=>reportProgress('pack',label,completed,total));
       if (!isCurrent()) return;
       if (tenant === 'laska' && snapshot && completed === completeKey(snapshot.revision)) { done=packComplete; return; }
+      reportProgress('prepare','Підготовка історії');
       const priority = new Map<string,number>();
       if (tenant==='laska' && user.role!=='brand_manager') {
         const role=user.role;
@@ -150,7 +161,10 @@ export function startBackgroundSalesSync(): () => void {
       if (!history && !readSalesSettings('history')) saveSalesSettings('history', { department: '', agent: '', period: 'weeks', groupingFields: ['group'], asOfDate: date });
       let count = [...details.values()].filter(entry => entry.savedAt > 0).length;
       const update = (running: boolean) => {
-        if (isCurrent()) setHistorySyncStatus({ completed: count, total: details.size, running, savedAt: Date.now() });
+        if (isCurrent()) {
+          setHistorySyncStatus({ completed: count, total: details.size, running, savedAt: Date.now() });
+          reportProgress('history','Історія ТТ',count,details.size);
+        }
       };
       update(true);
       // All authorized outlets remain available offline. Download up to 25
@@ -198,6 +212,7 @@ export function startBackgroundSalesSync(): () => void {
           }
         }
       } finally { update(false); }
+      reportProgress('verify','Перевірка кешу');
       const finalCopies = new Map((await savedSalesRequests()).map(entry => [canonicalUrl(entry.url), entry.savedAt]));
       const detailsStored = [...details.keys()].every(url => freshToday(finalCopies.get(canonicalUrl(url)) ?? 0));
       if (isCurrent() && primaryComplete && primaryStored && detailsComplete && detailsStored) {
@@ -209,8 +224,17 @@ export function startBackgroundSalesSync(): () => void {
     finally {
       releaseBulk?.();
       active = null;
+      // An automatic history refresh must not conceal a previously incomplete
+      // explicitly requested offline pack.
+      const priorPack=readSalesSettings<{label?:string;failed?:string[]}>('go-pack');
+      if(!manual&&tenant==='laska'&&(priorPack?.label||priorPack?.failed?.length))done=false;
       if(done && isCurrent()) saveSalesSettings('go-ready',Date.now());
-      signalState(done?'done':'partial');
+      if(!stopped&&salesOfflineScope()===scope) {
+        publishCacheProgress(scope,done&&isCurrent() ?
+          {status:'done',percent:100,label:''} :
+          {...currentProgress,status:'partial',label:'Оновлено частково'});
+      }
+      signalState(done&&isCurrent()?'done':'partial');
       if (done && isCurrent() && (manual || readSalesSettings<number>('go-news') && Date.now()-(readSalesSettings<number>('go-news')??0)<10*60_000)) window.dispatchEvent(new Event('go:new-data'));
       if (manualPending && isCurrent()) { manualPending=false; void run(true); }
     }
@@ -229,6 +253,7 @@ export function startBackgroundSalesSync(): () => void {
   document.addEventListener('visibilitychange', visibility);
   return () => {
     stopped = true;
+    clearLiveCacheProgress(scope);
     window.clearInterval(timer);
     window.removeEventListener('go:refresh',manual);
     active?.abort();

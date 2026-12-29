@@ -41,7 +41,7 @@ export async function localCatalog(kind:string,params:URLSearchParams,signal:Abo
   return {total:rows.length,rows:rows.slice(offset,offset+size)};
 }
 
-export async function preparePack(signal:AbortSignal,day:string){
+export async function preparePack(signal:AbortSignal,day:string,onProgress?:(label:string,completed:number,total:number)=>void){
   const scope=salesOfflineScope(),session=getAuthSession();
   if(!android||!scope||!session)return false;
   const {role}=session.user;
@@ -117,6 +117,7 @@ export async function preparePack(signal:AbortSignal,day:string){
   const saved:string[]=[],failed:string[]=[];
   function update(label:string){
     if(!current())return;
+    if(label) onProgress?.(label,saved.length+failed.length,tasks.length);
     saveSalesSettings('go-pack',{saved,failed,label,time:Date.now(),day,revision,timestamps});
     window.dispatchEvent(new Event('go:pack'));
   }
