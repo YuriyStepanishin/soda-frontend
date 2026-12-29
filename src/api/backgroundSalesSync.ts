@@ -7,6 +7,7 @@ import { getAuthSession } from './auth';
 import { API_BASE_URL } from './config';
 import { readSalesSettings, saveSalesSettings, savedSalesResponse, savedSalesRequests, salesOfflineScope, setHistorySyncStatus, saveHistoryBatch, clearSalesOffline, beginBulkSync } from './salesOffline';
 import { historyDetailRequests, historyDetailBatches, splitHistoryBatch, type HistoryBatch } from '../utils/historyOfflineRequests';
+import {readHistoryCheckpoint, matchesHistoryWindow, newestWindowStamp, canReuseHistory} from '../utils/historyDelta';
 import { refreshSalesQueue } from '../utils/backgroundSalesQueue';
 
 // Local-first: automatic work is a lightweight revision check, not a full download.
@@ -33,6 +34,8 @@ export function startBackgroundSalesSync(): () => void {
     const date = dayInKyiv();
     const filterKey = JSON.stringify([date, agent || '', history?.department || '']);
     const completed = readSalesSettings<string>('history-batch-complete');
+    const checkpoint = readHistoryCheckpoint(completed);
+    const localChange = readSalesSettings<number>('go-local-change') ?? 0;
     const prior = readSalesSettings<Revision>('history-batch-revision');
     const completeKey = (revision: number) => JSON.stringify([filterKey, revision]);
     // Automatic mode validates the revision only. Never enumerate all outlets
@@ -83,7 +86,6 @@ export function startBackgroundSalesSync(): () => void {
       if (!manual) { done=true; return; }
       const packComplete = !manual || tenant !== 'laska' || await preparePack(controller.signal,date,(label,completed,total)=>reportProgress('pack',label,completed,total));
       if (!isCurrent()) return;
-      if (tenant === 'laska' && snapshot && completed === completeKey(snapshot.revision)) { done=packComplete; return; }
       reportProgress('prepare','Підготовка історії');
       const priority = new Map<string,number>();
       if (tenant==='laska' && user.role!=='brand_manager') {
@@ -148,6 +150,7 @@ export function startBackgroundSalesSync(): () => void {
       // Discover every store, including cards the user has never opened.
       const details = new Map<string, { url: string; savedAt: number }>();
       const copies = new Map((await savedSalesRequests()).map(entry => [canonicalUrl(entry.url), entry.savedAt]));
+      const reused = new Set<string>();
       for (const list of lists) {
         if (!isCurrent() || controller.signal.aborted) return;
         const listKey = canonicalUrl(list.toString());
@@ -155,9 +158,25 @@ export function startBackgroundSalesSync(): () => void {
         const response = ((cachedToday ? await savedSalesResponse<{ data?: { stores: Array<{ code?: string }> }; stores?: Array<{ code?: string }> }>(list.toString(), 31 * 24 * 60 * 60 * 1000) : null) ?? await read(list.toString(), controller.signal, !cachedToday)) as { data?: { stores: Array<{ code?: string }> }; stores?: Array<{ code?: string }> };
         const savedList = (await savedSalesRequests()).find(entry => canonicalUrl(entry.url) === listKey);
         if (!savedList || !freshToday(savedList.savedAt)) throw new Error('Не вдалося оновити список ТТ');
+        // Use the last COMPLETED snapshot, not the revision seen during a
+        // background session check. Missing revision metadata is fail-closed.
+        let delta: {complete:boolean;codes?:string[]}|undefined;
+        if (snapshot && checkpoint && matchesHistoryWindow(list.toString(),checkpoint)) {
+          if (checkpoint.revision === snapshot.revision) delta={complete:true,codes:[]};
+          else if (checkpoint.revision < snapshot.revision) {
+            const changes = new URL(list);
+            changes.searchParams.set('sinceRevision',String(checkpoint.revision));
+            changes.searchParams.set('targetRevision',String(snapshot.revision));
+            try { delta=(await read(changes.toString(),controller.signal) as {delta?:{complete:boolean;codes?:string[]}}).delta; }
+            catch { /* Unknown change set: refresh, never silently skip. */ }
+          }
+        }
         for (const url of historyDetailRequests(list.toString(), response.data?.stores ?? response.stores ?? [])) {
-          const savedAt = copies.get(canonicalUrl(url)) ?? 0;
-          details.set(url, { url, savedAt: freshToday(savedAt) ? Date.now() : 0 });
+          const savedAt = newestWindowStamp(url,copies);
+          const currentStamp = freshToday(savedAt) && savedAt>=localChange;
+          const keep = !currentStamp && canReuseHistory(url,savedAt,checkpoint,delta,localChange);
+          if (keep) reused.add(url);
+          details.set(url, { url, savedAt: currentStamp || keep ? savedAt : 0 });
         }
       }
       if (!history && !readSalesSettings('history')) saveSalesSettings('history', { department: '', agent: '', period: 'weeks', groupingFields: ['group'], asOfDate: date });
@@ -216,7 +235,15 @@ export function startBackgroundSalesSync(): () => void {
       } finally { update(false); }
       reportProgress('verify','Перевірка кешу');
       const finalCopies = new Map((await savedSalesRequests()).map(entry => [canonicalUrl(entry.url), entry.savedAt]));
-      const detailsStored = [...details.keys()].every(url => freshToday(finalCopies.get(canonicalUrl(url)) ?? 0));
+      const detailsStored = [...details.keys()].every(url => {
+        const savedAt = newestWindowStamp(url,finalCopies);
+        return reused.has(url) ? savedAt>0 : freshToday(savedAt)&&savedAt>=localChange;
+      });
+      // Do not commit a checkpoint if an import landed mid-download.
+      if (snapshot && tenant==='laska') {
+        const end = await apiGet<{success:boolean;revision:number}>('/api/sales/revision',{authenticated:true,signal:controller.signal});
+        if (!end.success || end.revision!==snapshot.revision) return;
+      }
       if (isCurrent() && primaryComplete && primaryStored && detailsComplete && detailsStored) {
         done=packComplete;
         if (tenant === 'laska' && snapshot) saveSalesSettings('history-batch-complete', completeKey(snapshot.revision));

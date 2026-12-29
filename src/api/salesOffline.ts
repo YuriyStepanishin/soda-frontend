@@ -1,3 +1,4 @@
+import {readHistoryCheckpoint,matchesHistoryWindow} from '../utils/historyDelta';
 import { android, sqlite, serial } from './androidSales';
 import Dexie, { type Table } from 'dexie';
 import { completeHistoryDetailUrl, historyWindowUrls, withHistoryCatalog, type HistoryItem, type BatchStore } from '../utils/historyOfflineRequests';
@@ -82,7 +83,18 @@ function minimumSavedAt() {
     readSalesSettings<{ since: number }>('history-batch-revision')?.since ?? 0);
 }
 export function isFreshSnapshot(path: string, savedAt: number) {
-  return savedAt >= minimumSavedAt() && savedAt <= Date.now() && Date.now() - savedAt < freshFor(path);
+  const url=new URL(path,API_BASE_URL);
+  let minimum=minimumSavedAt();
+  if (android && url.pathname==='/api/sales/route-history' &&
+      url.searchParams.get('view')==='details' &&
+      url.searchParams.get('groupingFields')==='group,subgroup,tm,packing') {
+    const checkpoint=readHistoryCheckpoint(readSalesSettings<string>('history-batch-complete'));
+    const revision=readSalesSettings<{revision:number}>('history-batch-revision')?.revision;
+    // The completed delta validated the old SQLite rows for this window.
+    if (checkpoint?.revision===revision && matchesHistoryWindow(url.toString(),checkpoint))
+      minimum=readSalesSettings<number>('go-local-change')??0;
+  }
+  return savedAt >= minimum && savedAt <= Date.now() && Date.now() - savedAt < freshFor(url.pathname);
 }
 const additional = new Set([
   '/api/sales','/api/sales/summary','/api/sales/stores','/api/sales/products','/api/sales/compare','/api/sales/dates','/api/sales/hierarchy',
@@ -287,14 +299,14 @@ export async function offlineSalesGet<T>(
   // Coalesce background refreshes by exact scoped key. A detached request must
   // never publish after logout or a change of company.
   const refreshLater = (entry: OfflineEntry) => {
-    if (bulkSync || isFreshSnapshot(pathname, entry.savedAt) || refreshing.has(key) ||
+    if (bulkSync || isFreshSnapshot(completeHistoryDetailUrl(url)??url, entry.savedAt) || refreshing.has(key) ||
         Date.now() - (attempted.get(key) ?? 0) < 60_000) return;
     attempted.set(key, Date.now());
     if (attempted.size > 500) attempted.delete(attempted.keys().next().value!);
     const job = refreshTail.then(async () => {
       if (bulkSync || !isCurrent() || !navigator.onLine) return;
       const latest = await (pathname==='/api/sales/route-history' ? historyEntry(scope,url,key) : getEntry(key)).catch(() => undefined);
-      if (latest && isFreshSnapshot(pathname, latest.savedAt)) return;
+      if (latest && isFreshSnapshot(completeHistoryDetailUrl(url)??url, latest.savedAt)) return;
       try {
         await offlineSalesGet<T>(path, url, headers, undefined, parse, true);
         const status = statuses.get(`${scope}\n${canonicalPath(url)}`);
@@ -316,8 +328,7 @@ export async function offlineSalesGet<T>(
     const existing = await historyEntry(scope,url,key).catch(() => undefined);
     const kyivDay = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
     const minSavedAt = minimumSavedAt();
-    if (isCurrent() && !signal?.aborted && existing?.scope === scope && existing.savedAt >= minSavedAt &&
-        existing.savedAt <= Date.now() && (android ? isFreshSnapshot(pathname,existing.savedAt) : kyivDay(existing.savedAt) === kyivDay(Date.now()))) {
+    if (isCurrent() && !signal?.aborted && existing?.scope === scope && existing.savedAt <= Date.now() && (android ? isFreshSnapshot(completeHistoryDetailUrl(url)??url,existing.savedAt) : existing.savedAt >= minSavedAt && kyivDay(existing.savedAt) === kyivDay(Date.now()))) {
       statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
       emit();
       return existing.data as T;

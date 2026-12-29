@@ -15,6 +15,7 @@ test('automatic startup checks session and revision, without downloading history
     if(name==='./salesOffline')return sg;
     if(name==='./auth')return {getAuthSession:()=>({user:{role:'supervisor',tenant:'laska'}})};
     if(name==='./client')return {apiGet:async path=>{calls.push(path);return path==='/api/sales/revision'?{success:true,revision:11}:{};}};
+    if(name==='../utils/historyDelta')return {readHistoryCheckpoint:()=>undefined};
     if(name==='./offlinePack')return {preparePack:()=>{throw Error('pack called automatically')}};
     if(name==='./goCacheProgress')return {publishCacheProgress:()=>{throw Error('progress started automatically')},clearLiveCacheProgress(){}};
     return {};
