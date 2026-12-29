@@ -1,6 +1,6 @@
 {
   "appId": "ua.soda.go.stable",
-  "appName": "SODA GO Stable",
+  "appName": "SODA GO",
   "webDir": "dist",
   "android": {
     "allowMixedContent": false
