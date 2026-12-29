@@ -1,9 +1,9 @@
 {
   "version": "1.0.13",
-  "versionCode": 32,
+  "versionCode": 33,
   "packageName": "ua.soda.go.stable",
   "size": 24929197,
-  "sha256": "441fe23a3de8d1f62cdb584b5bf50819d94b7260b9fa2e7800f519143504d3ce",
+  "sha256": "dbe53d5001f22cb46c69e89bad3d70572bd295ed065874524e69a1d7a050b066",
   "parts": [
     "SODA-GO-1.0.13.apk.part000",
     "SODA-GO-1.0.13.apk.part001",
