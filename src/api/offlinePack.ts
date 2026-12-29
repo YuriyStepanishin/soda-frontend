@@ -61,6 +61,7 @@ export async function preparePack(signal:AbortSignal,day:string,onProgress?:(lab
     ['Плани',async()=>{
       await read('/api/laska/plan-targets/execution?key=');
       await read('/api/laska/plan-targets');
+      await read('/api/laska/plan-targets/dashboard?groups=1&month='+day.slice(0,7));
     }],
     ['Календар',async()=>{
       let filters:Filters={};

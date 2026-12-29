@@ -7,16 +7,6 @@ import styles from './HomePage.module.css';
 const readPack=()=>readSalesSettings<{saved:string[];failed:string[];label:string;time:number}>('go-pack');
 const when=(n:number)=>new Date(n).toLocaleString('uk-UA',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 
-function CacheRing({percent,completed,total}:{percent:number;completed?:number;total?:number}){
-  return <span className={styles.cacheRing} role="progressbar" aria-label="Завантаження кешу" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-    <svg viewBox="0 0 100 100" aria-hidden="true">
-      <circle cx="50" cy="50" r="44" className={styles.cacheTrack}/>
-      <circle cx="50" cy="50" r="44" pathLength="100" strokeDasharray={percent+' 100'} transform="rotate(-90 50 50)" className={styles.cacheArc}/>
-    </svg>
-    <span className={styles.cacheNumber}><b>{percent}%</b>{!!total&&<small>{completed??0} із {total}</small>}</span>
-  </span>;
-}
-
 export default function OfflinePanel({laska}:{laska:boolean}){
   const [pack,setPack]=useState(readPack);
   const [online,setOnline]=useState(navigator.onLine);
@@ -49,23 +39,15 @@ export default function OfflinePanel({laska}:{laska:boolean}){
       saveSalesSettings('go-alerts',!alerts);setAlerts(!alerts);
     }catch{setWarning('Сповіщення Android недоступні')}
   }
-  return <details className={styles.sync}>
-    <summary aria-label={done?'100%, успішно. Відкрити налаштування кешу':'Стан кешу. Відкрити налаштування кешу'}>
-      {(busy||partial)&&cache ? <span className={styles.cachePanel}>
-        <CacheRing percent={cache.percent} completed={cache.completed} total={cache.total}/>
-        <span className={styles.cacheCopy}>
-          <small style={{color:online?'var(--go)':'var(--gold)'}}>{online?'● Онлайн':'● Офлайн'}</small>
-          <strong>{busy?'Завантаження кешу':'Оновлено частково'}</strong>
-          <span>{busy?cache.label:'Повторіть після підключення'}</span>
-          {busy&&<span>Оновлення у фоні</span>}
-        </span>
-        <span className={styles.cacheHint}>{busy?'З додатком можна працювати':'Збережені дані доступні'}</span>
-      </span>:done?<span className={styles.cacheComplete}>
-        <b>100%</b><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path className={styles.cacheCheck} pathLength="1" d="m7.5 12 3 3 6-6"/></svg>
-      </span>:<>{online?'● Онлайн':'○ Офлайн'} · Офлайн-дані ▾</>}
+  return <details className={styles.headerSync}>
+    <summary aria-label={done?'Кеш готовий. Відкрити налаштування кешу':'Стан кешу. Відкрити налаштування кешу'}>
+      {(busy||partial)&&cache ? <span className={styles.headerPercent} role="progressbar" aria-label={busy?'Завантаження кешу':'Оновлено частково'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={cache.percent}>{cache.percent}%</span>
+      :done?<span className={styles.cacheComplete}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path className={styles.cacheCheck} pathLength="1" d="m7.5 12 3 3 6-6"/></svg></span>
+      :<span className={styles.headerPercent} title="Кеш не підтверджено">○</span>}
     </summary>
     <section className={styles.status} aria-label="Офлайн-дані">
       <strong role="status" style={{color:online?'var(--go)':'var(--gold)'}}>{online?'● Онлайн':'● Офлайн · збережені дані'}</strong>
+      {(busy||partial)&&cache&&<small>{cache.label} · {cache.percent}%</small>}
       <button disabled={!online||busy} onClick={()=>window.dispatchEvent(new Event('go:refresh'))}>{busy?'Оновлення…':'Завантажити весь кеш офлайн'}</button>
       <small>Застосунок спочатку читає дані з пристрою. Повне завантаження лише вручну.</small>
       {laska && <button onClick={toggle} aria-pressed={alerts}>Сповіщення {alerts?'увімк.':'вимк.'}</button>}

@@ -1,4 +1,6 @@
 import { android } from '../../api/androidSales';
+import OfflinePanel from '../HomePage/OfflinePanel';
+import {salesOfflineScope} from '../../api/salesOffline';
 import { sodaUpdate } from '../../api/androidUpdate';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import DateTime from '../DateTime/DateTime';
@@ -335,6 +337,7 @@ export default function AppShell({
           <strong>{isHome ? <>SODA <span style={{color:'var(--go)'}}>GO</span></> : title}</strong>
           <small>{tenant ? tenant.toUpperCase() : 'SODA GO'}</small>
         </div>
+        {isHome && <OfflinePanel key={salesOfflineScope()} laska={tenant==='laska'}/>}
         {photoPercent !== null && (
           <span className={styles.photoProgress} role="status">
             Фото {photoPercent}% <progress max={100} value={photoPercent} />
