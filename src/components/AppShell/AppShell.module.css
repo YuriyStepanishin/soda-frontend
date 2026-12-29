@@ -237,3 +237,6 @@
 .menuTheme > span { padding: 0 10px; color: var(--soda-muted); font-size: 13px; }
 .menuTheme .themeLabel { display: inline; }
 .menuTheme .themeSwitch button { min-height: 44px; }
+
+/* SODA GO light palette is a warm, muted sand tone; keep navigation white at the bottom. */
+:global(:root[data-theme='light']) .topbar { background: var(--soda-bg); }

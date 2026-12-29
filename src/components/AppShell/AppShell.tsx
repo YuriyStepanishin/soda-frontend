@@ -1,4 +1,5 @@
 import { android } from '../../api/androidSales';
+import { sodaUpdate } from '../../api/androidUpdate';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import DateTime from '../DateTime/DateTime';
 import ThemeSwitcher from './ThemeSwitcher';
@@ -93,14 +94,45 @@ export default function AppShell({
   };
   const handleRefreshApp = async () => {
     if (updateState === 'checking') return;
-    if (updateAvailable && !('serviceWorker' in navigator)) {
+    if (!android && updateAvailable && !('serviceWorker' in navigator)) {
       window.location.reload();
       return;
     }
     setUpdateState('checking');
     if (android) {
-      setUpdateState('current');
-      setUpdateMessage('SODA GO '+__APP_VERSION__+'. Оновлення встановлюється новим APK поверх поточного.');
+      if (!navigator.onLine) {
+        setUpdateState('offline');
+        setUpdateMessage('Немає інтернету. Спробуйте пізніше.');
+        return;
+      }
+      try {
+        if (updateAvailable) {
+          setUpdateMessage('Завантажуємо оновлення… 0%');
+          const listener = await sodaUpdate.addListener('progress', ({ percent }) =>
+            setUpdateMessage('Завантажуємо оновлення… ' + percent + '%'));
+          try {
+            const result = await sodaUpdate.install();
+            setUpdateAvailable(result.state !== 'current');
+            setUpdateState(result.state === 'current' ? 'current' : 'ready');
+            setUpdateMessage(result.state === 'permission'
+              ? 'Дозвольте встановлення з SODA GO у налаштуваннях Android, поверніться й натисніть «Оновити».'
+              : result.state === 'installer'
+              ? 'Підтвердьте встановлення в Android. Локальні дані залишаться.'
+              : 'У вас актуальна версія SODA GO.');
+          } finally { await listener.remove(); }
+        } else {
+          setUpdateMessage('Перевіряємо версію SODA GO…');
+          const result = await sodaUpdate.check();
+          setUpdateAvailable(result.available);
+          setUpdateState(result.available ? 'ready' : 'current');
+          setUpdateMessage(result.available
+            ? 'Доступна версія ' + result.version + '. Натисніть «Оновити».'
+            : 'У вас актуальна версія ' + __APP_VERSION__ + '.');
+        }
+      } catch (error) {
+        setUpdateState('error');
+        setUpdateMessage(error instanceof Error ? error.message : 'Не вдалося оновити SODA GO. Спробуйте ще раз.');
+      }
       return;
     }
     setUpdateMessage(updateAvailable ? 'Встановлюємо оновлення…' : 'Перевіряємо версію на сервері…');

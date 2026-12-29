@@ -8,7 +8,7 @@ export function currentTheme(): Theme { return document.documentElement.dataset.
 export function applyTheme(theme: Theme, persist = true): void {
   if (persist) { try { localStorage.setItem(THEME_KEY, theme); } catch { /* Keep the theme for this visit. */ } }
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#06162e' : '#f6f8fb');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#06162e' : '#dfdecb');
   window.dispatchEvent(new Event(THEME_EVENT));
 }
 export function initializeTheme(): void {

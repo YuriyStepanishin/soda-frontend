@@ -32,6 +32,17 @@ jobs:
           npm run build
           npx --no-install cap add android
           npx --no-install cap sync android
+          java_dir=android/app/src/main/java/ua/soda/go/stable
+          cp mobile/android/*.java "$java_dir/"
+          cp mobile/android/go_update_paths.xml android/app/src/main/res/xml/
+          python - <<'PYANDROID'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s = s.replace("</manifest>", '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>')
+          s = s.replace("</application>", '<provider android:name="ua.soda.go.stable.SodaUpdateProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/go_update_paths" /></provider>\n</application>')
+          p.write_text(s)
+          PYANDROID
           sed -i 's/android:allowBackup="true"/android:allowBackup="false"/' android/app/src/main/AndroidManifest.xml
           grep -qi 'community.*sqlite' android/capacitor.settings.gradle
           sudo apt-get update -qq

@@ -14,7 +14,7 @@
         var savedTheme = localStorage.getItem('soda:theme');
         var initialTheme = savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         document.documentElement.dataset.theme = initialTheme;
-        document.querySelector('meta[name="theme-color"]').content = initialTheme === 'dark' ? '#06162e' : '#f6f8fb';
+        document.querySelector('meta[name="theme-color"]').content = initialTheme === 'dark' ? '#06162e' : '#dfdecb';
       } catch (_) { document.documentElement.dataset.theme = 'light'; }
     </script>
     <meta name="mobile-web-app-capable" content="yes" />

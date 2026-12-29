@@ -19,7 +19,7 @@ test('theme updates DOM and browser chrome, persists only its own device prefere
   exported.applyTheme('dark');
   assert.equal(exported.currentTheme(),'dark');assert.equal(meta,'#06162e');
   assert.deepEqual([...values],[['soda:theme','dark']]);assert.equal(event,'soda:theme-change');
-  exported.applyTheme('light',false);assert.equal(exported.currentTheme(),'light');assert.equal(meta,'#f6f8fb');assert.equal(values.get('soda:theme'),'dark');
+  exported.applyTheme('light',false);assert.equal(exported.currentTheme(),'light');assert.equal(meta,'#dfdecb');assert.equal(values.get('soda:theme'),'dark');
 });
 test('blocked storage still allows switching for the current visit',()=>{
   global.localStorage={setItem:()=>{throw Error('blocked');}};
