@@ -1,0 +1,22 @@
+{
+  "version": "1.0.11",
+  "versionCode": 30,
+  "packageName": "ua.soda.go.stable",
+  "size": 24929197,
+  "sha256": "404f42bbec3207e502b3dd87d024eae6ced012697aee2ed0f7ab3bf7d9b9efff",
+  "parts": [
+    "SODA-GO-1.0.11.apk.part000",
+    "SODA-GO-1.0.11.apk.part001",
+    "SODA-GO-1.0.11.apk.part002",
+    "SODA-GO-1.0.11.apk.part003",
+    "SODA-GO-1.0.11.apk.part004",
+    "SODA-GO-1.0.11.apk.part005",
+    "SODA-GO-1.0.11.apk.part006",
+    "SODA-GO-1.0.11.apk.part007",
+    "SODA-GO-1.0.11.apk.part008",
+    "SODA-GO-1.0.11.apk.part009",
+    "SODA-GO-1.0.11.apk.part010",
+    "SODA-GO-1.0.11.apk.part011",
+    "SODA-GO-1.0.11.apk.part012"
+  ]
+}

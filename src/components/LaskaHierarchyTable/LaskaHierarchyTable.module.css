@@ -1,5 +1,0 @@
-.groupRow { background: var(--soda-control); cursor: pointer; }
-.subgroupRow { background: var(--soda-control); cursor: pointer; }
-.groupRow:hover, .subgroupRow:hover { background: var(--soda-accent); color: var(--soda-on-accent); --soda-text: var(--soda-on-accent); --soda-muted: var(--soda-on-accent); }
-.indent { display: inline-block; width: 18px; color: var(--soda-muted); }
-.deepIndent { display: inline-block; width: 38px; color: var(--soda-muted); }

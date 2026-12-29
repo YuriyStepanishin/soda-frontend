@@ -1,9 +1,0 @@
-.anchor { flex-shrink: 0; }
-.trigger { width: 44px; height: 44px; padding: 0; border: 1px solid var(--soda-border); border-radius: 50%; background: var(--soda-surface); color: var(--soda-text); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-.avatarText { font-size: 18px; font-weight: 700; }
-.avatarIcon { width: 25px; height: 25px; }
-.trigger:focus-visible { outline: 3px solid var(--soda-accent); outline-offset: 2px; }
-@media (hover: hover) { .trigger:hover { background: var(--soda-control); } }
-
-.compactTrigger{min-height:44px;width:100%;padding:8px 12px;border:0;border-radius:8px;background:transparent;color:var(--soda-text);text-align:left;font:inherit;cursor:pointer}
-.compactTrigger:hover{background:var(--soda-control)}
