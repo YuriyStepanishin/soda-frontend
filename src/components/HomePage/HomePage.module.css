@@ -195,3 +195,11 @@
 .cacheComplete{display:inline-flex;align-items:center;gap:7px;min-height:26px;color:var(--go);font-variant-numeric:tabular-nums}
 .cacheComplete svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:350px){.cachePanel{grid-template-columns:78px minmax(0,1fr);gap:7px 9px;padding:10px 8px}.cacheRing{width:78px}.cacheNumber b{font-size:21px}.cacheCopy strong{font-size:14px}}
+
+/* Compact receivables: one card; the 21+ subset is shown in parentheses. */
+.debtRow { flex-wrap: nowrap; }
+.debtRow > span { white-space: nowrap; }
+.debtValues { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: 6px; row-gap: 1px; color: var(--gold); text-align: right; min-width: 0; }
+.debtValues > span, .debtValues > small { white-space: nowrap; }
+.debtValues > small { font-size: .86em; font-weight: 650; }
+@media (max-width: 440px) { .debtValues { flex-direction: column; align-items: flex-end; } }

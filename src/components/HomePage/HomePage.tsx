@@ -421,8 +421,14 @@ export default function HomePage({
             <button className={styles.row} onClick={canOpenActiveCustomerBase?onOpenActiveCustomerBase:onOpenImplementation}>{renderIcon('active-customer-base')}АКБ <b>{display('tt')}</b></button>
             <button className={styles.row} onClick={onOpenImplementation}>{renderIcon('implementation')}KPI виконано <b>{facts.length ? facts.filter(f=>f.actual!=null&&f.actual>=f.target).length+' / '+facts.length : '—'}</b></button>
           </>}
-          {laska && canOpenReceivables && (['overdue','penalty'] as const).map(k=>
-            <button key={k} className={styles.row} onClick={onOpenReceivables}>{renderIcon('warning')}Борги {k==='overdue'?14:21}+ <b style={{color:'var(--gold)'}}>{money(total(k))}</b></button>)}
+          {laska && canOpenReceivables &&
+            <button className={`${styles.row} ${styles.debtRow}`} onClick={onOpenReceivables}>
+              {renderIcon('warning')}<span>Борги 14+</span>
+              <b className={styles.debtValues}>
+                <span>{money(total('overdue'))}</span>
+                <small>(21+: {money(total('penalty'))})</small>
+              </b>
+            </button>}
           {laska && report.data?.local && <small>Збережені дані · {new Date(report.data.savedAt).toLocaleString('uk-UA')}</small>}
           {laska && (report.isError || report.isSuccess&&!team.length) && <button className={styles.row} onClick={()=>void report.refetch()}>Показники недоступні · Повторити</button>}
 
