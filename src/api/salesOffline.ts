@@ -1,6 +1,6 @@
 import { android, sqlite, serial } from './androidSales';
 import Dexie, { type Table } from 'dexie';
-import { completeHistoryDetailUrl, withHistoryCatalog, type HistoryItem, type BatchStore } from '../utils/historyOfflineRequests';
+import { completeHistoryDetailUrl, historyWindowUrls, withHistoryCatalog, type HistoryItem, type BatchStore } from '../utils/historyOfflineRequests';
 import { API_BASE_URL, AUTH_TOKEN_KEY, AUTH_USER_KEY } from './config';
 import { cachedRead, OFFLINE_MAX_AGE, type OfflineEntry, type ReadStatus } from '../utils/offlineReadCache';
 
@@ -15,7 +15,9 @@ const db = new SalesOfflineDB();
 const rawEntry = (key: string) => android ? sqlite.get(key) : db.entries.get(key);
 const catalogMemory = new Map<string, HistoryItem[]>();
 async function getEntry(key: string): Promise<OfflineEntry | undefined> {
-  const entry = await rawEntry(key);
+  return hydrateEntry(await rawEntry(key));
+}
+async function hydrateEntry(entry: OfflineEntry | undefined): Promise<OfflineEntry | undefined> {
   if (!entry || !entry.data || typeof entry.data !== 'object' || !('goCatalogKey' in entry.data)) return entry;
   const { goCatalogKey, ...data } = entry.data as {goCatalogKey:string; stores: BatchStore[]};
   if (!goCatalogKey.startsWith(entry.scope+'\n')) return;
@@ -29,6 +31,20 @@ async function getEntry(key: string): Promise<OfflineEntry | undefined> {
     if(catalogMemory.size>4)catalogMemory.delete(catalogMemory.keys().next().value!);
   }
   return { ...entry, data: { ...data, stores: data.stores.map(store => ({ ...store, items:withHistoryCatalog(store.items,items!) })) } };
+}
+// Read both the exact and all-dimensions history snapshot in a single SQLite
+// query. Same-window legacy entries remain useful after a calendar date change.
+async function historyEntry(scope:string, value:string, key:string):Promise<OfflineEntry|undefined> {
+  const complete=completeHistoryDetailUrl(value);
+  if (android && JSON.parse(scope)[1]==='laska') {
+    const urls=[...historyWindowUrls(value),...(complete?historyWindowUrls(complete):[])];
+    const keys=[...new Set(urls.map(url=>`${scope}\n${url}`))];
+    const stored=await hydrateEntry(await sqlite.newest(keys));
+    if(stored?.scope===scope)return {...stored,key};
+  }
+  const exact=await getEntry(key);
+  const full=complete?await getEntry(`${scope}\n${complete}`):undefined;
+  return full&&(!exact||full.savedAt>exact.savedAt)?{...full,key}:exact;
 }
 const write = (work: () => Promise<void>) => android ? serial(work) : db.transaction('rw', db.entries, work);
 type Visitor = (entry: Omit<OfflineEntry, 'data'>) => void;
@@ -52,8 +68,11 @@ export async function beginBulkSync(): Promise<() => void> {
   return () => {bulkSync=Math.max(0,bulkSync-1)};
 }
 export const CACHE_REFRESH_EVENT = 'go:cache-refreshed';
+// These reports depend on import/dictionary revisions, not on elapsed minutes.
+// Other sections (debt, photos, plans, equipment) can change independently.
 const freshFor = (path: string) =>
-  path.startsWith('/api/admin/dictionaries') || path.endsWith('/filters') || path.endsWith('/price') ? 60 * 60_000 : 10 * 60_000;
+  path.startsWith('/api/sales') || path.startsWith('/api/laska/route-sales') || path.startsWith('/api/admin/dictionaries/products')
+    ? OFFLINE_MAX_AGE : 60 * 60_000;
 // Local mutations must not be masked by a cached GET.
 export function markSalesChanged() {
   if (android) saveSalesSettings('go-local-change', Date.now());
@@ -274,7 +293,7 @@ export async function offlineSalesGet<T>(
     if (attempted.size > 500) attempted.delete(attempted.keys().next().value!);
     const job = refreshTail.then(async () => {
       if (bulkSync || !isCurrent() || !navigator.onLine) return;
-      const latest = await getEntry(key).catch(() => undefined);
+      const latest = await (pathname==='/api/sales/route-history' ? historyEntry(scope,url,key) : getEntry(key)).catch(() => undefined);
       if (latest && isFreshSnapshot(pathname, latest.savedAt)) return;
       try {
         await offlineSalesGet<T>(path, url, headers, undefined, parse, true);
@@ -294,14 +313,11 @@ export async function offlineSalesGet<T>(
   // History is imported at most daily. Reuse today's IndexedDB snapshot for
   // identical parameters instead of issuing repeat online requests.
   if (!forceRefresh && pathname === '/api/sales/route-history' && navigator.onLine && !signal?.aborted) {
-    const exact = await getEntry(key).catch(() => undefined);
-    const completeUrl = completeHistoryDetailUrl(url);
-    const complete = completeUrl ? await getEntry(`${scope}\n${completeUrl}`).catch(() => undefined) : undefined;
-    const existing = complete && (!exact || complete.savedAt > exact.savedAt) ? complete : exact;
+    const existing = await historyEntry(scope,url,key).catch(() => undefined);
     const kyivDay = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time);
     const minSavedAt = minimumSavedAt();
     if (isCurrent() && !signal?.aborted && existing?.scope === scope && existing.savedAt >= minSavedAt &&
-        existing.savedAt <= Date.now() && kyivDay(existing.savedAt) === kyivDay(Date.now())) {
+        existing.savedAt <= Date.now() && (android ? isFreshSnapshot(pathname,existing.savedAt) : kyivDay(existing.savedAt) === kyivDay(Date.now()))) {
       statuses.set(`${scope}\n${canonicalPath(url)}`, { source: 'device', savedAt: existing.savedAt });
       emit();
       return existing.data as T;
@@ -326,6 +342,7 @@ export async function offlineSalesGet<T>(
     isOffline: () => navigator.onLine === false,
     storage: {
       get: async key => {
+        if (pathname==='/api/sales/route-history') return historyEntry(scope,url,key);
         const exact = await getEntry(key);
         if (extraRead(pathname)) {
           if (pathname.startsWith('/api/laska/plan-targets') && exact &&

@@ -32,6 +32,13 @@ export const sqlite = {
     if (!row) return;
     return { key, scope: row.scope, savedAt: row.stamp, bytes: row.bytes, data: JSON.parse(row.payload) };
   },
+  async newest(keys: string[]): Promise<OfflineEntry | undefined> {
+    if (!keys.length) return;
+    const db = await database();
+    const row = (await db.query('SELECT id,scope,stamp,bytes,payload FROM sales WHERE id IN (' + keys.map(()=>'?').join(',') + ') ORDER BY stamp DESC LIMIT 1', keys)).values?.[0];
+    if (!row) return;
+    return {key:row.id,scope:row.scope,savedAt:row.stamp,bytes:row.bytes,data:JSON.parse(row.payload)};
+  },
   async save(rows: OfflineEntry[]) {
     if (!rows.length) return;
     const db = await database();

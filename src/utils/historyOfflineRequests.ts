@@ -79,3 +79,30 @@ export function splitHistoryBatch(batch: HistoryBatch, details: string[], compac
       stores: [{ ...store, items }] } };
   });
 }
+
+// LASKA's backend uses four closed Monday-Sunday weeks or four calendar
+// months. Day changes within the same window do not change the query range.
+// Keep all other parameters exact, including store, agent and department.
+export function historyWindowUrls(value: string): string[] {
+  const original = new URL(value);
+  original.searchParams.sort();
+  const date = original.searchParams.get('asOfDate') ?? '';
+  const period = original.searchParams.get('period');
+  if (original.pathname !== '/api/sales/route-history' || !['stores','details'].includes(original.searchParams.get('view') ?? '') ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) || !['4weeks','4months'].includes(period ?? '')) return [original.toString()];
+  const start = new Date(date+'T00:00:00Z');
+  if (Number.isNaN(start.getTime()) || start.toISOString().slice(0,10)!==date) return [original.toString()];
+  if (period==='4weeks') start.setUTCDate(start.getUTCDate() - ((start.getUTCDay()+6)%7));
+  else start.setUTCDate(1);
+  const end = new Date(start);
+  if (period==='4weeks') end.setUTCDate(end.getUTCDate()+7);
+  else end.setUTCMonth(end.getUTCMonth()+1);
+  const urls = new Set<string>([original.toString()]);
+  for (const day = new Date(start); day<end; day.setUTCDate(day.getUTCDate()+1)) {
+    const url = new URL(original);
+    url.searchParams.set('asOfDate',day.toISOString().slice(0,10));
+    url.searchParams.sort();
+    urls.add(url.toString());
+  }
+  return [...urls];
+}

@@ -101,3 +101,15 @@ test('compact history keeps only purchased rows, with exact catalog reconstructi
   assert.equal(compact.length,1);
   assert.deepEqual(historyExports.withHistoryCatalog(compact,batch.catalogItems),complete);
 });
+
+test('cached LASKA historical windows survive the calendar day change only within the same reporting period', () => {
+  const make=(period,date)=>'https://soda.test/api/sales/route-history?view=details&groupingFields=group,subgroup,tm,packing&ta=agent&storeCode=TT1&department=D&period='+period+'&asOfDate='+date;
+  const weeks=historyExports.historyWindowUrls(make('4weeks','2026-12-29'));
+  assert.equal(weeks.length,7);
+  assert(weeks.some(u=>new URL(u).searchParams.get('asOfDate')==='2026-12-28'));
+  assert(!weeks.some(u=>new URL(u).searchParams.get('asOfDate')==='2026-12-27'));
+  assert(weeks.every(u=>new URL(u).searchParams.get('ta')==='agent'&&new URL(u).searchParams.get('storeCode')==='TT1'));
+  const months=historyExports.historyWindowUrls(make('4months','2026-12-29'));
+  assert.equal(months.length,31);
+  assert(!months.some(u=>new URL(u).searchParams.get('asOfDate')==='2026-11-30'));
+});

@@ -66,7 +66,8 @@ export default function OfflinePanel({laska}:{laska:boolean}){
     </summary>
     <section className={styles.status} aria-label="Офлайн-дані">
       <strong role="status" style={{color:online?'var(--go)':'var(--gold)'}}>{online?'● Онлайн':'● Офлайн · збережені дані'}</strong>
-      <button disabled={!online||busy} onClick={()=>window.dispatchEvent(new Event('go:refresh'))}>{busy?'Оновлення…':'Зберегти офлайн'}</button>
+      <button disabled={!online||busy} onClick={()=>window.dispatchEvent(new Event('go:refresh'))}>{busy?'Оновлення…':'Завантажити весь кеш офлайн'}</button>
+      <small>Застосунок спочатку читає дані з пристрою. Повне завантаження лише вручну.</small>
       {laska && <button onClick={toggle} aria-pressed={alerts}>Сповіщення {alerts?'увімк.':'вимк.'}</button>}
       <small>{progress?.total ? 'Історія ТТ · '+progress.completed+' / '+progress.total+' · '+when(progress.savedAt) : ready?'Синхронізовано · '+when(ready):'Історія ТТ ще не підтверджена'}</small>
       {partial && <small>Дані оновлено не повністю. Спробуйте ще раз.</small>}

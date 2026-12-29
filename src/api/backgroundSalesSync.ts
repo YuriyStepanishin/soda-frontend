@@ -9,8 +9,8 @@ import { readSalesSettings, saveSalesSettings, savedSalesResponse, savedSalesReq
 import { historyDetailRequests, historyDetailBatches, splitHistoryBatch, type HistoryBatch } from '../utils/historyOfflineRequests';
 import { refreshSalesQueue } from '../utils/backgroundSalesQueue';
 
-// One daily offline snapshot per authenticated scope. Retry only unfinished snapshots on reconnect.
-// IndexedDB remains the durable source for offline reading; no minute-by-minute polling.
+// Local-first: automatic work is a lightweight revision check, not a full download.
+// An explicit offline download may still prepare the complete authorized snapshot.
 export function startBackgroundSalesSync(): () => void {
   const scope = salesOfflineScope();
   if (!scope) return () => {};
@@ -21,7 +21,6 @@ export function startBackgroundSalesSync(): () => void {
   let lastAttemptAt = 0;
   let lastRevisionCheck = 0;
   type Revision = { revision: number; since: number };
-  const completedToday = () => readSalesSettings<string>('history-sync-complete-day') === dayInKyiv();
   const isCurrent = () => !stopped && salesOfflineScope() === scope && navigator.onLine;
   const run = async (manual=false) => {
     if (active) { if (manual) manualPending = true; return; }
@@ -36,16 +35,16 @@ export function startBackgroundSalesSync(): () => void {
     const completed = readSalesSettings<string>('history-batch-complete');
     const prior = readSalesSettings<Revision>('history-batch-revision');
     const completeKey = (revision: number) => JSON.stringify([filterKey, revision]);
-    if (!manual && tenant !== 'laska' && completedToday()) return;
-    if (!manual && tenant === 'laska' && prior && completed === completeKey(prior.revision) &&
-        Date.now() - lastRevisionCheck < 60 * 60_000) return;
+    // Automatic mode validates the revision only. Never enumerate all outlets
+    // or rebuild history when the app opens, resumes or reconnects.
+    if (!manual && Date.now() - lastRevisionCheck < 60 * 60_000) return;
     lastAttemptAt = Date.now();
     const controller = new AbortController();
     active = controller;
     const signalState = (state:string) => {
       if(!stopped && salesOfflineScope()===scope) window.dispatchEvent(new CustomEvent('go:sync',{detail:state}));
     };
-    signalState('busy');
+    if (manual) signalState('busy');
     const withPack=manual&&tenant==='laska'&&['admin','manager','agent','supervisor'].includes(user.role);
     let currentProgress:CacheProgress={status:'busy',percent:0,label:'Перевірка даних'};
     const reportProgress=(phase:CachePhase,label:string,completed=0,total=0)=>{
@@ -53,18 +52,18 @@ export function startBackgroundSalesSync(): () => void {
       currentProgress={status:'busy',percent:Math.max(currentProgress.percent,cacheProgressPercent(phase,withPack,completed,total)),label,completed,total};
       publishCacheProgress(scope,currentProgress);
     };
-    publishCacheProgress(scope,currentProgress);
+    if (manual) publishCacheProgress(scope,currentProgress);
     let done=false;
     let releaseBulk: (()=>void)|undefined;
     try {
-      releaseBulk=await beginBulkSync();
+      if (manual) releaseBulk=await beginBulkSync();
       if (!isCurrent() || controller.signal.aborted) return;
       // Validate JWT against the live backend; no secret or token is cached in IndexedDB.
       await apiGet('/api/auth/session', { authenticated: true, signal: controller.signal });
       // Check revision only on eligible startup/reconnect/foreground, never in
       // a polling loop. A committed import or dictionary sync advances it.
       let snapshot = prior;
-      if (tenant === 'laska') {
+      if (tenant === 'laska' || tenant === 'olgatorg') {
         const response = await apiGet<{ success: boolean; revision: number }>('/api/sales/revision', { authenticated: true, signal: controller.signal });
         if (!isCurrent() || response?.success !== true || !Number.isSafeInteger(response.revision)) return;
         lastRevisionCheck = Date.now();
@@ -77,8 +76,11 @@ export function startBackgroundSalesSync(): () => void {
             void LocalNotifications.schedule({notifications:[{id:101,title:'SODA GO',body:'Є нові дані продажів або довідників. Відкрийте застосунок для перегляду.'}]}).catch(()=>{});
           }
         }
-        if (completed === completeKey(snapshot.revision) && !manual) { done=true; return; }
       }
+      // Existing local data is used by screens; cache misses and revisions are
+      // handled by offlineSalesGet. Only an explicit offline download can
+      // enter the (potentially large) offline-pack/history enumeration.
+      if (!manual) { done=true; return; }
       const packComplete = !manual || tenant !== 'laska' || await preparePack(controller.signal,date,(label,completed,total)=>reportProgress('pack',label,completed,total));
       if (!isCurrent()) return;
       if (tenant === 'laska' && snapshot && completed === completeKey(snapshot.revision)) { done=packComplete; return; }
@@ -228,14 +230,14 @@ export function startBackgroundSalesSync(): () => void {
       // explicitly requested offline pack.
       const priorPack=readSalesSettings<{label?:string;failed?:string[]}>('go-pack');
       if(!manual&&tenant==='laska'&&(priorPack?.label||priorPack?.failed?.length))done=false;
-      if(done && isCurrent()) saveSalesSettings('go-ready',Date.now());
-      if(!stopped&&salesOfflineScope()===scope) {
+      if(manual && done && isCurrent()) saveSalesSettings('go-ready',Date.now());
+      if(manual&&!stopped&&salesOfflineScope()===scope) {
         publishCacheProgress(scope,done&&isCurrent() ?
           {status:'done',percent:100,label:''} :
           {...currentProgress,status:'partial',label:'Оновлено частково'});
       }
-      signalState(done&&isCurrent()?'done':'partial');
-      if (done && isCurrent() && (manual || readSalesSettings<number>('go-news') && Date.now()-(readSalesSettings<number>('go-news')??0)<10*60_000)) window.dispatchEvent(new Event('go:new-data'));
+      if(manual) signalState(done&&isCurrent()?'done':'partial');
+      if (manual && done && isCurrent()) window.dispatchEvent(new Event('go:new-data'));
       if (manualPending && isCurrent()) { manualPending=false; void run(true); }
     }
   };
