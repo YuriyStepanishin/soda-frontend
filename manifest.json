@@ -1,22 +1,22 @@
 {
-  "version": "1.0.12",
-  "versionCode": 31,
+  "version": "1.0.13",
+  "versionCode": 32,
   "packageName": "ua.soda.go.stable",
   "size": 24929197,
-  "sha256": "1d9632b7cdb9140169bb86a6a2ef8daedb4e5ea811426818fbc639dae5e99946",
+  "sha256": "441fe23a3de8d1f62cdb584b5bf50819d94b7260b9fa2e7800f519143504d3ce",
   "parts": [
-    "SODA-GO-1.0.12.apk.part000",
-    "SODA-GO-1.0.12.apk.part001",
-    "SODA-GO-1.0.12.apk.part002",
-    "SODA-GO-1.0.12.apk.part003",
-    "SODA-GO-1.0.12.apk.part004",
-    "SODA-GO-1.0.12.apk.part005",
-    "SODA-GO-1.0.12.apk.part006",
-    "SODA-GO-1.0.12.apk.part007",
-    "SODA-GO-1.0.12.apk.part008",
-    "SODA-GO-1.0.12.apk.part009",
-    "SODA-GO-1.0.12.apk.part010",
-    "SODA-GO-1.0.12.apk.part011",
-    "SODA-GO-1.0.12.apk.part012"
+    "SODA-GO-1.0.13.apk.part000",
+    "SODA-GO-1.0.13.apk.part001",
+    "SODA-GO-1.0.13.apk.part002",
+    "SODA-GO-1.0.13.apk.part003",
+    "SODA-GO-1.0.13.apk.part004",
+    "SODA-GO-1.0.13.apk.part005",
+    "SODA-GO-1.0.13.apk.part006",
+    "SODA-GO-1.0.13.apk.part007",
+    "SODA-GO-1.0.13.apk.part008",
+    "SODA-GO-1.0.13.apk.part009",
+    "SODA-GO-1.0.13.apk.part010",
+    "SODA-GO-1.0.13.apk.part011",
+    "SODA-GO-1.0.13.apk.part012"
   ]
 }
