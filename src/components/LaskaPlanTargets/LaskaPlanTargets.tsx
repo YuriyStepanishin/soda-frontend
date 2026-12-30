@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPutJson } from '../../api/client';
 import styles from './LaskaPlanTargets.module.css';
-import { earnedKpiBonus, remainingKpiBonus } from '../../utils/kpiBonus';
+import { earnedKpiBonus, earnedTurnoverBonus, remainingKpiBonus } from '../../utils/kpiBonus';
 
 type Metric =
   | 'grn'
@@ -323,7 +323,7 @@ function groupFacts(facts: Fact[]) {
     const remainingBonus = !special && !percentMode && akb
       ? remainingKpiBonus(f.bonus, progress, akb.target, gap(akb)) : null;
     const earned = percentMode
-      ? f.revenue == null || f.bonus == null ? null : f.revenue * f.bonus / 100
+      ? earnedTurnoverBonus(f.revenue, f.bonus, progress, f.scope === 'LIMO')
       : earnedKpiBonus(f.bonus, progress, akb ? coverage : 1);
     return { f, special, akb, progress, coverage, remainingBonus, earned };
   });
