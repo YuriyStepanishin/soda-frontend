@@ -18,7 +18,8 @@ export type NavigationItem = {
     | 'Дебіторка'
     | 'Замовлення'
     | 'Мій календар'
-    | 'Довідники';
+    | 'Довідники'
+    | 'Панель адміністратора';
 };
 type Props = {
   children: ReactNode;
@@ -40,6 +41,7 @@ const allSections = [
   },
   { label: 'Виконання', icon: 'implementation', direct: true },
   { label: 'Аналітика', icon: 'sales', direct: false },
+  { label: 'Панель адміністратора', icon: 'dictionaries', direct: false },
   { label: 'Довідники', icon: 'dictionaries', direct: false },
   { label: 'Дебіторка', icon: 'receivables', direct: true },
   { label: 'Фотозвіт', icon: 'gallery', direct: false },
@@ -67,7 +69,7 @@ export default function AppShell({
       : item
   );
   const sections = allSections.filter(
-    section => section.label !== 'Виконання' || items.some(item => item.group === section.label)
+    section => !['Виконання', 'Панель адміністратора'].includes(section.label) || items.some(item => item.group === section.label)
   );
   const content = useRef<HTMLElement>(null);
   const [updateState, setUpdateState] = useState<

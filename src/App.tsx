@@ -22,6 +22,7 @@ const TerritorySalesPage = lazy(() => import('./components/TerritorySalesPage/Te
 const CalendarPage = lazy(() => import('./components/CalendarPage/CalendarPage'));
 
 const HomePage = lazy(() => import('./components/HomePage/HomePage'));
+const AdminClients = lazy(() => import('./components/AdminClients/AdminClients'));
 
 const StoreSelector = lazy(
   () => import('./components/StoreSelector/StoreSelector')
@@ -137,6 +138,7 @@ export default function App() {
     | 'dictionaries'
     | 'photo-reports'
     | 'photo-gallery'
+    | 'admin-clients'
   >('home');
   const [dictionarySection, setDictionarySection] =
     useState<DictionarySection>('products');
@@ -348,6 +350,9 @@ export default function App() {
   }
 
   function renderPage() {
+    if (page === 'admin-clients' && userRole === 'admin') {
+      return <Suspense fallback={<Loader />}><AdminClients /></Suspense>;
+    }
     if (page === 'abc' && canUseLaskaTools && canAccess('sales') && email) {
       return <Suspense fallback={<Loader />}><AbcPage key={email} /></Suspense>;
     }
@@ -779,6 +784,10 @@ export default function App() {
   const navigation: NavigationItem[] = [
     { id: 'home', label: 'Головна', symbol: 'home', onClick: resetToHome },
   ];
+  if (userRole === 'admin') navigation.push({
+    id: 'admin-clients', label: 'Клієнти', symbol: 'more', group: 'Панель адміністратора',
+    onClick: () => { resetToHome(); setPage('admin-clients'); },
+  });
   if (canUseLaskaTools) {
     navigation.push({
       id: 'calendar',
