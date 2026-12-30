@@ -19,3 +19,18 @@ export function remainingKpiBonus(
   if (rate == null || achievement == null || plannedOutlets <= 0 || remainingOutlets == null) return null;
   return rate * capKpiRatio(achievement) / plannedOutlets * remainingOutlets;
 }
+
+/** A full-plan percentage reward is zero until the exact target is reached. */
+export function earnedTurnoverBonus(
+  revenue: number | null | undefined,
+  rate: number | null | undefined,
+  achievement: number | null,
+  requiresFullPlan = false,
+): number | null {
+  if (rate == null || revenue == null) return null;
+  if (requiresFullPlan) {
+    if (achievement == null) return null;
+    if (achievement < 1) return 0;
+  }
+  return revenue * rate / 100;
+}
