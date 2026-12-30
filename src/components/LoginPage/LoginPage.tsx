@@ -18,7 +18,7 @@ export default function LoginPage({ onSuccess, embedded = false }: Props) {
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail || !password.trim()) {
-      setError('Вкажіть email і пароль');
+      setError('Вкажіть логін і пароль');
       return;
     }
 
@@ -47,8 +47,8 @@ export default function LoginPage({ onSuccess, embedded = false }: Props) {
         className={styles.input}
         value={email}
         onChange={e => setEmail(e.target.value)}
-        placeholder="Email"
-        autoComplete="email"
+        placeholder="Логін або email"
+        autoComplete="username"
       />
 
       <div className={styles.passwordField}>

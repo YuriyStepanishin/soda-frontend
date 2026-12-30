@@ -115,7 +115,7 @@ export async function login(
       }
 
       if (error.status === 401) {
-        throw new Error('Невірний email або пароль.');
+        throw new Error('Невірний логін або пароль.');
       }
     }
 
