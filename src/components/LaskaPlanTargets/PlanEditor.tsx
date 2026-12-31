@@ -1,0 +1,251 @@
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiGet, apiPutJson } from '../../api/client';
+import styles from './LaskaPlanTargets.module.css';
+import { planTargetsPath as endpoint } from '../../api/planTargets';
+import { formatQuantity, planUnits } from './planFormat';
+import type { Agent, Metric, Plan } from '../../domain/planTypes';
+
+const metrics: Record<Metric, string> = {
+  grn: 'Сума, грн',
+  kg: 'Вага, кг',
+  pcs: 'Кількість, шт',
+  tt: 'Активні ТТ',
+  tt_from_x: 'ТТ від суми, грн',
+  tt_from_kg: 'ТТ від ваги, кг',
+  tt_from_pcs: 'ТТ від кількості, шт',
+  tt_from_sku: 'ТТ від SKU',
+  total_sku: 'SKU',
+};
+type Rates = { agents: Record<string, number>; supervisor: number | null };
+
+export function PlanEditor({ canEdit }: { canEdit: boolean }) {
+  const [rates, setRates] = useState<Rates>({ agents: {}, supervisor: null });
+  const client = useQueryClient();
+  const plans = useQuery({
+    queryKey: ['laska-plan-targets', canEdit],
+    queryFn: ({ signal }) =>
+      apiGet<{ rows: Plan[]; rates?: Rates; scopes: string[] }>(endpoint, { authenticated: true, signal }),
+    staleTime: 60000,
+  });
+  const [draft, setDraft] = useState<Plan[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [department, setDepartment] = useState('');
+  const [focusId, setFocusId] = useState('');
+  const [editing, edit] = useState<Plan | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (editing && !dialog.current?.open) dialog.current?.showModal();
+    if (!editing) dialog.current?.close();
+  }, [editing]);
+  const agents = useQuery({
+    queryKey: ['laska-plan-agents', 'territories'],
+    queryFn: ({ signal }) =>
+      apiGet<{ rows: Agent[] }>(endpoint + '/agents', {
+        authenticated: true,
+        signal,
+      }),
+    enabled: canEdit,
+    staleTime: 300000,
+  });
+  useEffect(() => {
+    if (!dirty && plans.data) {
+      setDraft(plans.data.rows);
+      if (plans.data.rates) setRates(plans.data.rates);
+    }
+  }, [plans.data, dirty]);
+
+  const readOnlyRows = [...new Set(draft.flatMap(p => Object.keys(p.agentPlans)))].map(name =>
+    ({ name, department: '', code: null, title: null }));
+  const agentRows = (canEdit ? agents.data?.rows ?? [] : readOnlyRows).map(agent => ({
+    ...agent, key: agent.code || agent.name, department: agent.department || 'Без відділу',
+  }));
+  const departments = [...new Set(agentRows.map(agent => agent.department))].sort();
+  const visibleAgents = agentRows.filter(agent => !department || agent.department === department);
+  const focus = draft.find(p => p.id === focusId) ?? draft[0];
+  const pairScope = (scope: string) => scope === 'LIMO · 4 види вареників' ? 'LIMO' : scope;
+  const focused = (p: Plan) => p.id === focus?.id || Boolean(p.scope && focus && pairScope(p.scope) === pairScope(focus.scope));
+  function value(p: Plan, a: Agent) {
+    return p.agentPlans[a.code || a.name] ?? p.agentPlans[a.name];
+  }
+  function total(p: Plan, list: Agent[]) {
+    const entries = list.map(a => value(p,a)).filter(n => n != null);
+    return entries.length ? formatQuantity(entries.reduce((sum,n) => sum+n,0)) : '—';
+  }
+  function applyColumn(p: Plan) {
+    const next = draft.filter(x => x.id !== p.id);
+    next.splice(Math.max(0,p.displayOrder - 1), 0, p);
+    setDraft(next.map((x,i) => ({...x, displayOrder: i+1})));
+    setFocusId(p.id); setDirty(true); setMessage(''); edit(null);
+  }
+  function add() {
+    edit({ id: crypto.randomUUID(), label: '', scope: '', bonus: null, bonusMode:'kpi',
+      metric: 'kg', threshold: 0, brand: '', displayOrder: draft.length+1, agentPlans: {} });
+  }
+  function update(id: string, patch: Partial<Plan>) {
+    setDirty(true);
+    setMessage('');
+    setDraft(rows =>
+      rows.map(row => (row.id === id ? { ...row, ...patch } : row))
+    );
+  }
+  function updateAgentPlan(plan: Plan, agent: Agent, value: string) {
+    const agentPlans = { ...plan.agentPlans };
+    const name = agent.code || agent.name;
+    if (agent.code) delete agentPlans[agent.name];
+    if (value === '') delete agentPlans[name];
+    else agentPlans[name] = Math.max(0, Number(value) || 0);
+    update(plan.id, { agentPlans });
+  }
+
+  async function save() {
+    setBusy(true);
+    setMessage('');
+    try {
+      const rows = draft.map((row, index) => {
+        const agentPlans = { ...row.agentPlans };
+        for (const { code, name } of agentRows) {
+          if (!code || !name || agentPlans[name] === undefined) continue;
+          agentPlans[code] ??= agentPlans[name];
+          delete agentPlans[name];
+        }
+        return { ...row, agentPlans, displayOrder: index + 1 };
+      });
+      await apiPutJson(endpoint, { rows, rates }, { authenticated: true, tenant: 'laska' });
+      client.setQueryData(['laska-plan-targets', canEdit], { rows, rates, scopes: plans.data?.scopes });
+      setDirty(false);
+      await client.invalidateQueries({ queryKey: ['laska-plan-targets'] });
+      await client.invalidateQueries({ queryKey: ['laska-execution'] });
+      setMessage('Плани збережено.');
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Помилка збереження');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className={styles.page}>
+      <h1>Планування · LASKA</h1>
+
+      <section className={styles.panel}>
+        <div className={styles.sectionHeader}>
+          {canEdit && <label className={styles.department}>Відділ
+            <select value={department} onChange={e => setDepartment(e.target.value)}>
+              <option value="">Усі відділи</option>
+              {departments.map(d => <option key={d}>{d}</option>)}
+            </select>
+          </label>}
+          {canEdit && plans.data && <button disabled={busy} onClick={add}>+ Додати колонку</button>}
+        </div>
+        {plans.isLoading || (canEdit && agents.isLoading) ? <p>Завантаження…</p> : null}
+        {(plans.isError || (canEdit && agents.isError)) && <button onClick={() => {
+          void plans.refetch(); if (canEdit) void agents.refetch();
+        }}>Не вдалося завантажити дані. Повторити</button>}
+        {focus && <>
+          <select className={styles.focus} aria-label="Показник" value={focus.id} onChange={e => setFocusId(e.target.value)}>
+            {draft.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+          <div className={styles.tableWrap}>
+            <table className={styles.matrix}>
+              <thead><tr><th>ПТТ · торговий</th>
+                {draft.map(p => <th data-focus={focused(p)} key={p.id}>
+                  {canEdit ? <button disabled={busy} onClick={() => edit({...p})} aria-label={'Редагувати ' + p.label}>
+                    {p.metric === 'tt' && p.scope ? 'АКБ · ' + pairScope(p.scope) : p.label} ✎
+                  </button> : p.label}
+                  <small>{planUnits[p.metric]}{canEdit && p.bonus != null ? ' · ' + formatQuantity(p.bonus) + (p.bonusMode === 'percent' ? '%' : ' грн') : ''}</small>
+                </th>)}
+              </tr></thead>
+              {departments.filter(d => !department || d === department).map(d => {
+                const group = visibleAgents.filter(a => a.department === d);
+                return <tbody key={d}>
+                  {canEdit && <tr className={styles.subtotal}><th>{d}</th>
+                    {draft.map(p => <td key={p.id} data-focus={focused(p)}>{total(p, group)}</td>)}
+                  </tr>}
+                  {group.map(a => <tr key={a.key}><th scope="row">{a.code && <small>{a.code}</small>}{a.name || 'Без ТП'}</th>
+                    {draft.map(p => <td key={p.id} data-focus={focused(p)}>
+                      {canEdit ? <input type="number" aria-label={[p.label,a.key].join(' · ')}
+                        min="0" step="any" inputMode="decimal" placeholder="—" disabled={busy}
+                        value={value(p,a) ?? ''} onChange={e => updateAgentPlan(p,a,e.target.value)} />
+                        : formatQuantity(value(p,a))}
+                    </td>)}
+                  </tr>)}
+                </tbody>;
+              })}
+              <tfoot><tr><th>Разом</th>{draft.map(p => <td key={p.id} data-focus={focused(p)}>{total(p,visibleAgents)}</td>)}</tr></tfoot>
+            </table>
+          </div>
+          {canEdit && <p className={styles.note}>Натисніть назву колонки, щоб змінити її налаштування. Підсумки АКБ — сума планів по ТП.</p>}
+        </>}
+      </section>
+      {canEdit && <dialog ref={dialog} onCancel={() => edit(null)} className={styles.dialog}>
+        {editing && <form onSubmit={e => { e.preventDefault(); applyColumn(editing); }}>
+          <h2>{draft.some(p => p.id === editing.id) ? 'Редагування колонки' : 'Нова колонка'}</h2>
+          <label>Назва<input required maxLength={160} value={editing.label} onChange={e => edit({...editing,label:e.target.value})}/></label>
+          <label>Номер колонки<input required type="number" min="1" max={draft.length + (draft.some(p => p.id === editing.id) ? 0 : 1)} value={editing.displayOrder || ''} onChange={e => edit({...editing,displayOrder:Number(e.target.value)})}/></label>
+          <label>Відбір товарів<select value={editing.scope} onChange={e => edit({...editing,scope:e.target.value})}>
+            <option value="">Усі товари</option>{plans.data?.scopes.map(s => <option key={s}>{s}</option>)}
+          </select></label>
+          <label>Торгова марка<input placeholder="Усі ТМ" maxLength={160} value={editing.brand} onChange={e => edit({...editing,brand:e.target.value})}/></label>
+          <label>Показник<select value={editing.metric} onChange={e => edit({...editing,metric:e.target.value as Metric})}>
+            {Object.entries(metrics).map(([m,label]) => <option key={m} value={m}>{label}</option>)}
+          </select></label>
+          {editing.metric.startsWith('tt_from') && <label>Поріг<input type="number" min="0" step="any" value={editing.threshold} onChange={e => edit({...editing,threshold:Number(e.target.value)})}/></label>}
+          <label>Розрахунок бонусу<select value={editing.bonusMode} onChange={e => edit({...editing,bonus:null,bonusMode:e.target.value as Plan['bonusMode']})}>
+            <option value="kpi">Ставка KPI, грн</option><option value="percent">% від суми продажів</option>
+          </select></label>
+          <label>Ставка, {editing.bonusMode === 'percent' ? '%' : 'грн'}<input type="number" inputMode="decimal" min="0" step="0.01"
+            max={editing.bonusMode === 'percent' ? 100 : undefined} value={editing.bonus ?? ''} placeholder="Без бонусу"
+            onChange={e => edit({...editing,bonus:e.target.value === '' ? null : Number(e.target.value)})}/></label>
+          <div className={styles.rowActions}>
+            <button type="submit" disabled={!editing.label.trim()}>Застосувати</button>
+            <button type="button" onClick={() => edit(null)}>Скасувати</button>
+            {draft.length > 1 && draft.some(p => p.id === editing.id) && <button type="button" className={styles.remove} onClick={() => {
+              if (!window.confirm('Видалити колонку та її плани?')) return;
+              setDraft(draft.filter(p => p.id !== editing.id).map((p,i) => ({...p,displayOrder:i+1})));
+              edit(null); setDirty(true); setMessage('');
+            }}>Видалити</button>}
+          </div>
+        </form>}
+      </dialog>}
+      {canEdit && plans.data?.rates && (
+        <section className={styles.panel}>
+          <h2>Відсотки від обороту</h2>
+          <label>Керівник · % відділу
+            <input disabled={busy} type="number" inputMode="decimal" min="0" max="100" step="0.01"
+              value={rates.supervisor ?? ''} onChange={e => {
+                setDirty(true); setMessage('');
+                setRates({ ...rates, supervisor: e.target.value === '' ? null : Number(e.target.value) });
+              }} />
+          </label>
+          {agents.isError && <button type="button" onClick={() => void agents.refetch()}>Повторити завантаження ТП</button>}
+          <details>
+            <summary>Торгові представники · % особистого обороту</summary>
+            <table className={styles.agentPlans}><tbody>
+              {[...new Set(agentRows.map(a => a.name).filter(Boolean))].map(name =>
+                <tr key={name}><th scope="row">{name}</th><td>
+                  <input aria-label={'% · ' + name} disabled={busy} type="number" inputMode="decimal"
+                    min="0" max="100" step="0.01" placeholder="—" value={rates.agents[name] ?? ''}
+                    onChange={e => {
+                      const next = { ...rates.agents };
+                      if (e.target.value === '') delete next[name];
+                      else next[name] = Number(e.target.value);
+                      setRates({ ...rates, agents: next }); setDirty(true); setMessage('');
+                    }} />
+                </td></tr>)}
+            </tbody></table>
+          </details>
+        </section>
+      )}
+      {canEdit && plans.data && (
+        <footer className={styles.actions}>
+          <button type="button" disabled={!dirty || busy || !agents.isSuccess || !plans.data.rates || !draft.length} onClick={() => void save()}>
+            {busy ? 'Зберігаємо…' : 'Зберегти всі'}
+          </button>
+          {message && <p role="status">{message}</p>}
+        </footer>
+      )}
+    </section>
+  );
+}

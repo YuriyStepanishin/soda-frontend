@@ -1,14 +1,14 @@
-import type { PlanColumn } from '../components/ImplementationPage/planColumnsStorage';
+export const planTargetsPath = '/api/laska/plan-targets';
+const executionEndpoint = planTargetsPath + '/execution';
 
-export async function fetchPlanColumns(): Promise<PlanColumn[]> {
-  throw new Error('Plan targets API не реалізовано на новому бекенді.');
+export function territoryKey(agent: { code: string | null; name: string }) {
+  return agent.code || agent.name;
 }
 
-export async function savePlanColumnsToSheet(
-  columns: PlanColumn[]
-): Promise<void> {
-  void columns;
-  throw new Error(
-    'Збереження plan targets поки не реалізовано на новому бекенді.'
-  );
+export function executionPath(territory = '') {
+  return executionEndpoint + '?key=' + encodeURIComponent(territory);
+}
+
+export function outletExecutionPath(territory: string) {
+  return executionEndpoint + '?outlets=1&key=' + encodeURIComponent(territory);
 }

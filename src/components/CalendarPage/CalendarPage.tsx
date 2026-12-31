@@ -1,5 +1,6 @@
+import { fetchOutletExecution, type OutletExecution } from '../../api/outletExecution';
 import { useEffect, useRef, useState } from 'react';
-import { tasksFor, type Outlet } from './routeTasks';
+import { tasksFor } from './routeTasks';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { apiGet } from '../../api/client';
 import { getUserRole } from '../../config/userRoles';
@@ -239,13 +240,11 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
     queryKey: ['laska-execution','outlets',territory,email,markDay],
     staleTime: 60000, retry: false,
     queryFn: async ({signal}: {signal: AbortSignal}) => {
-      const report = await apiGet<{outlets: Outlet[]; categories: string[]}>(
-        '/api/laska/plan-targets/execution?outlets=1&key='+encodeURIComponent(territory),
-        {authenticated:true, signal});
+      const report = await fetchOutletExecution(territory, signal);
       if (report.outlets.some(o => !o.store_code && o.days)) throw Error('Немає коду ТТ');
       return report;
     },
-    select: (report: {outlets: Outlet[]; categories: string[]}) =>
+    select: (report: OutletExecution) =>
       new Map(report.outlets.map(o => [o.store_code, tasksFor(o, report.categories)])),
   })) });
   const tasks = stores.map(s => s.territory
@@ -392,4 +391,3 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
     </section>
   );
 }
-
