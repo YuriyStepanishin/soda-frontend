@@ -1,3 +1,4 @@
+import { refreshExecutionReports } from './executionPack';
 import {apiGet, ApiError} from './client';
 import {getAuthSession} from './auth';
 import {getSalesReadStatuses, salesOfflineScope, saveSalesSettings, isFreshSnapshot, readSalesSettings} from './salesOffline';
@@ -58,8 +59,8 @@ export async function preparePack(signal:AbortSignal,day:string,onProgress?:(lab
   };
   const tasks:[string,()=>Promise<unknown>][]=[
     ['Прайс',()=>read('/api/laska/dictionary/price')],
-    ['Плани',async()=>{
-      await read('/api/laska/plan-targets/execution?key=');
+    ['Плани та виконання',async()=>{
+      await refreshExecutionReports(read);
       await read('/api/laska/plan-targets');
       await read('/api/laska/plan-targets/dashboard?groups=1&month='+day.slice(0,7));
     }],

@@ -1,9 +1,5 @@
-export type Outlet = {
-  store_code: string;
-  name: string;
-  days: string | null;
-  vals: Record<string,[number,number]>;
-};
+import type { Outlet } from '../../domain/outlet';
+export type { Outlet } from '../../domain/outlet';
 
 export function needs(point: Outlet, category: string) {
   const [history, actual] = point.vals[category] ?? [0,0];

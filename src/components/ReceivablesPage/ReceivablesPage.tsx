@@ -1,3 +1,4 @@
+import { receivablesRefresh } from '../../platform/receivablesRefresh';
 import BackButton from '../BackButton/BackButton';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -150,9 +151,7 @@ export default function ReceivablesPage({ onBack, store }: {
       }
       return { ...firstPage, rows };
     },
-    staleTime: 10 * 60_000,
-    refetchInterval: false,
-    refetchOnWindowFocus: false,
+    ...receivablesRefresh,
   });
   const importer = useMutation({
     mutationFn: importReceivables,
