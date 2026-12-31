@@ -1,3 +1,4 @@
+import { calendarPermissions, calendarSettingsKey, selectCalendarRoute, type RouteAgent } from '../../domain/calendarSelection';
 import { fetchOutletExecution, type OutletExecution } from '../../api/outletExecution';
 import { useEffect, useRef, useState } from 'react';
 import { tasksFor } from './routeTasks';
@@ -27,7 +28,6 @@ type Store = LaskaReportStore & {
   debt_date: string | null;
   groups: { name: string; value: number }[];
 };
-type RouteAgent = { id: string; name: string; departments: string[] };
 type CalendarResponse = { stores: Store[] };
 type Action = 'debt' | 'history' | 'equipment' | 'photo';
 const kyivDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv', dateStyle: 'short' });
@@ -103,7 +103,7 @@ function readSettings(key: string): CalendarSettings {
 }
 
 export default function CalendarPage({ email }: { email: string }) {
-  const key = JSON.stringify(['laska-calendar-settings', email.trim().toLowerCase(), getUserRole(email)]);
+  const key = calendarSettingsKey(email, getUserRole(email));
   return <CalendarView key={key} email={email} settingsKey={key} />;
 }
 
@@ -180,8 +180,7 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
   const [tooltip, setTooltip] = useState<string | null>(null);
   const [active, setActive] = useState<{ action: Action; store: Store } | null>(null);
   const role = getUserRole(email);
-  const canSelectDepartment = role === 'admin' || role === 'manager';
-  const canSelectAgent = canSelectDepartment || role === 'supervisor';
+  const { canSelectDepartment, canSelectAgent } = calendarPermissions(role);
   const day = new Date(date + 'T00:00:00Z').getUTCDay();
   const weekend = day === 0 || day === 6;
   const filters = useQuery({
@@ -195,12 +194,9 @@ function CalendarView({ email, settingsKey }: { email: string; settingsKey: stri
     retry: false,
     staleTime: 5 * 60_000,
   });
-  const agents = filters.data?.agents ?? [];
-  const departments = [...new Set(agents.flatMap(item => item.departments))].sort((a, b) => a.localeCompare(b, 'uk'));
-  const department = canSelectDepartment && departments.includes(savedDepartment) ? savedDepartment : '';
-  const availableAgents = department ? agents.filter(item => item.departments.includes(department)) : agents;
-  const selectedAgent = availableAgents.some(item => item.id === requestedAgent)
-    ? requestedAgent : availableAgents[0]?.id ?? '';
+  const { departments, department, availableAgents, selectedAgent } = selectCalendarRoute(
+    filters.data?.agents ?? [], role, savedDepartment, requestedAgent,
+  );
 
   const data = useQuery({
     queryKey: ['laska-calendar', email, date, department, selectedAgent, includeSeasonal],

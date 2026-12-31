@@ -150,7 +150,7 @@ export default function App() {
 
   const [activeDatabase, setActiveDatabase] = useState<string>(() => {
     const user = getAuthSession()?.user;
-    return user?.role === 'admin' ? '' : (user?.tenant ?? '');
+    return user?.role === 'admin' ? 'laska' : (user?.tenant ?? '');
   });
 
   useEffect(() => {
@@ -168,9 +168,19 @@ export default function App() {
       void import('./components/LaskaPhotoReports/LaskaPhotoReports')
         .then(mod=>mod.processPhotoOutbox()).catch(()=>{});
     }
+    const refreshExecution = () => {
+      for (const key of ['laska-execution', 'go-execution']) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    };
+    window.addEventListener('go:execution-updated', refreshExecution);
     const stop=startBackgroundSalesSync();
     window.addEventListener('go:new-data',refresh);
-    return ()=>{stop();window.removeEventListener('go:new-data',refresh)};
+    return () => {
+      stop();
+      window.removeEventListener('go:new-data', refresh);
+      window.removeEventListener('go:execution-updated', refreshExecution);
+    };
   }, [email, activeDatabase,queryClient]);
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(
@@ -302,7 +312,7 @@ export default function App() {
     // tenantAdmin identifies the credential store, not a default company.
     const user = session?.user;
 
-    const tenant = user?.role === 'admin' ? '' : (user?.tenant ?? '');
+    const tenant = user?.role === 'admin' ? 'laska' : (user?.tenant ?? '');
 
     setActiveDatabase(tenant);
 
@@ -1077,9 +1087,9 @@ export default function App() {
             roleLabel={userRole ? getRoleLabel(userRole) : undefined}
             departmentLabel={userDepartment ?? undefined}
             activeDatabase={activeDatabase}
-            canSwitchDatabase={getAuthSession()?.user.role === 'admin'}
+            canSwitchDatabase={false}
             onSelectDatabase={async tenantId => {
-              if (!['olgatorg', 'laska'].includes(tenantId)) return;
+              if (tenantId !== 'laska') return;
               await queryClient.cancelQueries();
               queryClient.clear();
               resetToHome();

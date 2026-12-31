@@ -1,3 +1,7 @@
+import { calendarParameters } from './calendarPack';
+import { android } from './androidSales';
+import { syncExecution } from './syncExecution';
+import { sectionVersions, type ServerRevision, type SectionVersions } from './offlineRevision';
 import {preparePack} from './offlinePack';
 import {clearLiveCacheProgress,publishCacheProgress} from './goCacheProgress';
 import {cacheProgressPercent,type CachePhase,type CacheProgress} from '../utils/goCacheProgress';
@@ -10,21 +14,21 @@ import { historyDetailRequests, historyDetailBatches, splitHistoryBatch, type Hi
 import {readHistoryCheckpoint, matchesHistoryWindow, newestWindowStamp, canReuseHistory} from '../utils/historyDelta';
 import { refreshSalesQueue } from '../utils/backgroundSalesQueue';
 
-// Local-first: automatic work is a lightweight revision check, not a full download.
-// An explicit offline download may still prepare the complete authorized snapshot.
+// Only a manual request opts a new device into full offline storage.
 export function startBackgroundSalesSync(): () => void {
   const scope = salesOfflineScope();
   if (!scope) return () => {};
   let active: AbortController | null = null;
   let stopped = false;
   let manualPending = false;
+  let fullSyncRunning = false;
   const dayInKyiv = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   let lastAttemptAt = 0;
-  let lastRevisionCheck = 0;
+  const pollInterval = 15 * 60_000;
   type Revision = { revision: number; since: number };
   const isCurrent = () => !stopped && salesOfflineScope() === scope && navigator.onLine;
   const run = async (manual=false) => {
-    if (active) { if (manual) manualPending = true; return; }
+    if (active) { if (manual && !fullSyncRunning) manualPending = true; return; }
     if (!isCurrent() || (!manual && Date.now() - lastAttemptAt < 30_000)) return;
     const user = getAuthSession()?.user;
     if (!user) return;
@@ -38,17 +42,15 @@ export function startBackgroundSalesSync(): () => void {
     const localChange = readSalesSettings<number>('go-local-change') ?? 0;
     const prior = readSalesSettings<Revision>('history-batch-revision');
     const completeKey = (revision: number) => JSON.stringify([filterKey, revision]);
-    // Automatic mode validates the revision only. Never enumerate all outlets
-    // or rebuild history when the app opens, resumes or reconnects.
-    if (!manual && Date.now() - lastRevisionCheck < 60 * 60_000) return;
     lastAttemptAt = Date.now();
     const controller = new AbortController();
     active = controller;
+    fullSyncRunning = manual;
     const signalState = (state:string) => {
       if(!stopped && salesOfflineScope()===scope) window.dispatchEvent(new CustomEvent('go:sync',{detail:state}));
     };
     if (manual) signalState('busy');
-    const withPack=manual&&tenant==='laska'&&['admin','manager','agent','supervisor'].includes(user.role);
+    const withPack=tenant==='laska'&&['admin','manager','agent','supervisor'].includes(user.role);
     let currentProgress:CacheProgress={status:'busy',percent:0,label:'Перевірка даних'};
     const reportProgress=(phase:CachePhase,label:string,completed=0,total=0)=>{
       if(stopped||controller.signal.aborted||salesOfflineScope()!==scope)return;
@@ -59,50 +61,68 @@ export function startBackgroundSalesSync(): () => void {
     let done=false;
     let releaseBulk: (()=>void)|undefined;
     try {
-      if (manual) releaseBulk=await beginBulkSync();
+      if (manual || (android && tenant === 'laska')) releaseBulk = await beginBulkSync();
       if (!isCurrent() || controller.signal.aborted) return;
       // Validate JWT against the live backend; no secret or token is cached in IndexedDB.
-      await apiGet('/api/auth/session', { authenticated: true, signal: controller.signal });
-      // Check revision only on eligible startup/reconnect/foreground, never in
-      // a polling loop. A committed import or dictionary sync advances it.
+      await apiGet('/api/auth/session', { authenticated: true,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]) });
+      const syncSections = android && tenant === 'laska' &&
+        ['admin', 'manager', 'agent', 'supervisor'].includes(user.role);
+      const readRevision = () => apiGet<ServerRevision>(
+        syncSections ? '/api/sales/revision?offline=1' : '/api/sales/revision',
+        { authenticated: true, networkOnly: true,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]) });
+      let versions: SectionVersions | undefined;
       let snapshot = prior;
       if (tenant === 'laska' || tenant === 'olgatorg') {
-        const response = await apiGet<{ success: boolean; revision: number }>('/api/sales/revision', { authenticated: true, signal: controller.signal });
+        const response = await readRevision();
         if (!isCurrent() || response?.success !== true || !Number.isSafeInteger(response.revision)) return;
-        lastRevisionCheck = Date.now();
+        if (syncSections) versions = sectionVersions(response, date);
         snapshot = prior?.revision === response.revision ? prior : { revision: response.revision, since: prior ? Date.now() : 0 };
         saveSalesSettings('history-batch-revision', snapshot);
         if (prior && response.revision > prior.revision) {
           saveSalesSettings('go-news',Date.now());
-          window.dispatchEvent(new Event('go:new-data'));
+          if (!syncSections) window.dispatchEvent(new Event('go:new-data'));
           if (readSalesSettings<boolean>('go-alerts')) {
             void LocalNotifications.schedule({notifications:[{id:101,title:'SODA GO',body:'Є нові дані продажів або довідників. Відкрийте застосунок для перегляду.'}]}).catch(()=>{});
           }
         }
       }
-      // Existing local data is used by screens; cache misses and revisions are
-      // handled by offlineSalesGet. Only an explicit offline download can
-      // enter the (potentially large) offline-pack/history enumeration.
-      if (!manual) { done=true; return; }
-      const packComplete = !manual || tenant !== 'laska' || await preparePack(controller.signal,date,(label,completed,total)=>reportProgress('pack',label,completed,total));
+      let packComplete = !syncSections;
+      let refreshSavedHistory = false;
+      if (syncSections) {
+        if (!versions) return;
+        if (manual) reportProgress('check', 'Виконання');
+        const territories = await syncExecution(scope, controller.signal, versions.execution,
+          async () => sectionVersions(await readRevision(), dayInKyiv())?.execution, manual);
+        if (!isCurrent()) return;
+        // Use the last successful download to retry interrupted imports on the next check.
+        refreshSavedHistory = Boolean(checkpoint && snapshot && completed !== completeKey(snapshot.revision));
+        if (manual || readSalesSettings('go-pack')) {
+          const previous = readSalesSettings<{versions?: SectionVersions; failed?: string[]; label?: string; time: number}>('go-pack');
+          packComplete = true;
+          if (manual || previous?.label || previous?.failed?.length ||
+              JSON.stringify(previous?.versions) !== JSON.stringify(versions) ||
+              (previous && Date.now() - previous.time > 86400000)) {
+            packComplete = await preparePack(controller.signal, date, versions, territories,
+              manual ? (label, completed, total) => reportProgress('pack', label, completed, total) : undefined);
+            if (!manual && isCurrent()) window.dispatchEvent(new Event('go:new-data'));
+          }
+        }
+      }
+      if (!manual && !refreshSavedHistory) { done = packComplete; return; }
+      if (refreshSavedHistory && !manual) {
+        fullSyncRunning = true;
+        manualPending = false;
+        signalState('busy');
+      }
       if (!isCurrent()) return;
       reportProgress('prepare','Підготовка історії');
       const priority = new Map<string,number>();
       if (tenant==='laska' && user.role!=='brand_manager') {
-        const role=user.role;
-        const email=getAuthSession()?.email.trim().toLowerCase();
-        const settings=(()=>{try{return JSON.parse(localStorage.getItem(JSON.stringify(['laska-calendar-settings',email,role]))||'{}')||{}}catch{return {}}})();
-        const seasonal=String(settings.seasonal===true);
         try {
-          const params=new URLSearchParams({includeSeasonal:seasonal});
-          if(role!=='agent'){
-            const filters=await apiGet<{agents:{id:string;departments:string[]}[]}>('/api/laska/calendar/filters?'+params,{authenticated:true,signal:controller.signal});
-            const dept=role!=='supervisor'&&settings.department&&filters.agents.some(a=>a.departments.includes(settings.department))?settings.department:'';
-            const agents=filters.agents.filter(a=>!dept||a.departments.includes(dept));
-            const selected=agents.find(a=>a.id===settings.agent)??agents[0];
-            if(selected)params.set('agent',selected.id);
-            if(dept)params.set('department',dept);
-          }
+          const params = await calendarParameters(getAuthSession()?.email ?? '', user.role,
+            path => apiGet(path, { authenticated: true, signal: controller.signal }));
           for(let i=0;i<2;i++){
             const day=new Date(Date.parse(date)+i*86400000).toISOString().slice(0,10);
             params.set('date',day);
@@ -253,18 +273,20 @@ export function startBackgroundSalesSync(): () => void {
     finally {
       releaseBulk?.();
       active = null;
+      const publishResult = fullSyncRunning;
+      fullSyncRunning = false;
       // An automatic history refresh must not conceal a previously incomplete
       // explicitly requested offline pack.
       const priorPack=readSalesSettings<{label?:string;failed?:string[]}>('go-pack');
-      if(!manual&&tenant==='laska'&&(priorPack?.label||priorPack?.failed?.length))done=false;
-      if(manual && done && isCurrent()) saveSalesSettings('go-ready',Date.now());
-      if(manual&&!stopped&&salesOfflineScope()===scope) {
+      if(!publishResult&&tenant==='laska'&&(priorPack?.label||priorPack?.failed?.length))done=false;
+      if(publishResult && done && isCurrent()) saveSalesSettings('go-ready',Date.now());
+      if(publishResult&&!stopped&&salesOfflineScope()===scope) {
         publishCacheProgress(scope,done&&isCurrent() ?
           {status:'done',percent:100,label:''} :
           {...currentProgress,status:'partial',label:'Оновлено частково'});
       }
-      if(manual) signalState(done&&isCurrent()?'done':'partial');
-      if (manual && done && isCurrent()) window.dispatchEvent(new Event('go:new-data'));
+      if(publishResult) signalState(done&&isCurrent()?'done':'partial');
+      if (publishResult && done && isCurrent()) window.dispatchEvent(new Event('go:new-data'));
       if (manualPending && isCurrent()) { manualPending=false; void run(true); }
     }
   };
@@ -275,7 +297,7 @@ export function startBackgroundSalesSync(): () => void {
   };
   const manual=()=>{ void run(true); };
   window.addEventListener('go:refresh',manual);
-  const timer=window.setInterval(()=>{if(document.visibilityState==='visible')start()},3600000);
+  const timer = window.setInterval(start, pollInterval);
   const first = window.setTimeout(start, 3000);
   window.addEventListener('online', start);
   window.addEventListener('offline', visibility);

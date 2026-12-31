@@ -85,6 +85,16 @@ function minimumSavedAt() {
 export function isFreshSnapshot(path: string, savedAt: number) {
   const url=new URL(path,API_BASE_URL);
   let minimum=minimumSavedAt();
+  if (android && /^\/api\/admin\/dictionaries\/(products|routes)$/.test(url.pathname)) {
+    // A sales-only import does not invalidate a separately versioned catalog.
+    const section = url.pathname.endsWith('/products') ? 'products' : 'routes';
+    const pack = readSalesSettings<{versions?: Record<string, string>; saved: string[]}>('go-pack');
+    const label = section === 'products' ? 'Товари' : 'Маршрути';
+    if (pack?.versions?.[section] && pack.saved.includes(label)) {
+      minimum = readSalesSettings<number>('go-local-change') ?? 0;
+      return savedAt >= minimum && savedAt <= Date.now() && Date.now() - savedAt < 7 * 86400000;
+    }
+  }
   if (android && url.pathname==='/api/sales/route-history' &&
       url.searchParams.get('view')==='details' &&
       url.searchParams.get('groupingFields')==='group,subgroup,tm,packing') {
@@ -96,13 +106,21 @@ export function isFreshSnapshot(path: string, savedAt: number) {
   }
   return savedAt >= minimum && savedAt <= Date.now() && Date.now() - savedAt < freshFor(url.pathname);
 }
+export function snapshotKey(scope: string, url: string) {
+  const canonicalUrl = new URL(url, API_BASE_URL);
+  canonicalUrl.searchParams.sort();
+  if (canonicalUrl.pathname.startsWith('/api/laska/')) {
+    for (const [k,v] of canonicalUrl.searchParams) if(v==='') canonicalUrl.searchParams.delete(k);
+  }
+  return `${scope}\n${canonicalUrl}`;
+}
+
 const additional = new Set([
   '/api/sales','/api/sales/summary','/api/sales/stores','/api/sales/products','/api/sales/compare','/api/sales/dates','/api/sales/hierarchy',
   '/api/motivation/state','/api/motivation/history',
   '/api/laska/calendar','/api/laska/calendar/filters','/api/laska/receivables','/api/laska/equipment/stores',
   '/api/laska/plan-targets','/api/laska/plan-targets/agents','/api/laska/plan-targets/execution','/api/laska/plan-targets/dashboard',
-  '/api/laska/dictionary/price','/api/laska/photo-reports/stores','/api/laska/photo-reports/filters',
-  '/api/laska/photo-reports/grouped','/api/laska/photo-reports/stats',
+  '/api/laska/dictionary/price',
   '/api/admin/dictionaries/routes','/api/admin/dictionaries/products','/api/admin/dictionaries/routes/outside',
   '/api/admin/dictionaries/products/filters','/api/admin/dictionaries/routes/filters'
 ]);
@@ -290,12 +308,7 @@ export async function offlineSalesGet<T>(
   const category = cacheCategory(pathname);
   const requestGeneration = generation;
   const isCurrent = () => generation === requestGeneration && salesOfflineScope() === scope;
-  const canonicalUrl = new URL(url);
-  canonicalUrl.searchParams.sort();
-  if (pathname.startsWith('/api/laska/')) {
-    for (const [k,v] of canonicalUrl.searchParams) if(v==='') canonicalUrl.searchParams.delete(k);
-  }
-  const key = `${scope}\n${canonicalUrl}`;
+  const key = snapshotKey(scope, url);
   // Coalesce background refreshes by exact scoped key. A detached request must
   // never publish after logout or a change of company.
   const refreshLater = (entry: OfflineEntry) => {

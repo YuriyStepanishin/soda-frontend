@@ -1,13 +1,13 @@
-import { refreshExecutionReports } from './executionPack';
+import { calendarParameters } from './calendarPack';
+import { canReuseSection, type SectionVersions } from './offlineRevision';
+import { refreshOutletReports } from './executionPack';
 import {apiGet, ApiError} from './client';
 import {getAuthSession} from './auth';
 import {getSalesReadStatuses, salesOfflineScope, saveSalesSettings, isFreshSnapshot, readSalesSettings} from './salesOffline';
 import {serial,sqlite,android} from './androidSales';
 
 type Row=Record<string,unknown>;
-type Agent={id:string;departments:string[]};
 type Page={rows:Row[];total:number};
-type Filters={agent?:string;department?:string;seasonal?:boolean};
 const catalogMemo = new Map<string,Awaited<ReturnType<typeof sqlite.get>>>();
 const indexKey=(scope:string,kind:string)=>scope+'\nhttps://soda.invalid/api/admin/dictionaries/'+kind;
 
@@ -42,7 +42,7 @@ export async function localCatalog(kind:string,params:URLSearchParams,signal:Abo
   return {total:rows.length,rows:rows.slice(offset,offset+size)};
 }
 
-export async function preparePack(signal:AbortSignal,day:string,onProgress?:(label:string,completed:number,total:number)=>void){
+export async function preparePack(signal:AbortSignal,day:string,versions:SectionVersions,territories:string[],onProgress?:(label:string,completed:number,total:number)=>void){
   const scope=salesOfflineScope(),session=getAuthSession();
   if(!android||!scope||!session)return false;
   const {role}=session.user;
@@ -57,28 +57,19 @@ export async function preparePack(signal:AbortSignal,day:string,onProgress?:(lab
     if(status?.source!=='network'||status.storageFailed)throw new Error('Копія недоступна');
     return value;
   };
-  const tasks:[string,()=>Promise<unknown>][]=[
-    ['Прайс',()=>read('/api/laska/dictionary/price')],
-    ['Плани та виконання',async()=>{
-      await refreshExecutionReports(read);
+  const tasks:[keyof SectionVersions,string,()=>Promise<unknown>][]=[
+    ['price', 'Прайс',()=>read('/api/laska/dictionary/price')],
+    ['execution', 'Плани та виконання',async()=>{
+      await refreshOutletReports(read, territories);
       await read('/api/laska/plan-targets');
       await read('/api/laska/plan-targets/dashboard?groups=1&month='+day.slice(0,7));
     }],
-    ['Календар',async()=>{
-      let filters:Filters={};
-      try{filters=JSON.parse(localStorage.getItem(JSON.stringify(['laska-calendar-settings',session.email.trim().toLowerCase(),role]))||'{}')||{}}catch{/* defaults */}
-      const q=new URLSearchParams({date:day,includeSeasonal:String(filters.seasonal===true)});
-      if(role!=='agent'){
-        const data=await read<{agents:Agent[]}>('/api/laska/calendar/filters?includeSeasonal='+q.get('includeSeasonal'));
-        const dept=role!=='supervisor'&&filters.department&&data.agents.some(a=>a.departments.includes(filters.department!))?filters.department:'';
-        const agents=data.agents.filter(a=>!dept||a.departments.includes(dept));
-        const selected=agents.find(a=>a.id===filters.agent)??agents[0];
-        if(!selected)throw new Error('Немає маршруту');
-        q.set('agent',selected.id);if(dept)q.set('department',dept);
-      }
+    ['calendar', 'Календар',async()=>{
+      const q = await calendarParameters(session.email, role, read);
+      q.set('date', day);
       await read('/api/laska/calendar?'+q);
     }],
-    ['Дебіторка',async()=>{
+    ['debt', 'Дебіторка',async()=>{
       for(let page=1;page<=500;page++){
         const data=await read<{pagination:{pages:number}}>('/api/laska/receivables?representatives=%5B%5D&statuses=%5B%22current%22%2C%22overdue%22%2C%22penalty%22%2C%22prepayment%22%5D&page='+page);
         if(page>=data.pagination.pages)return;
@@ -86,7 +77,7 @@ export async function preparePack(signal:AbortSignal,day:string,onProgress?:(lab
       throw new Error('Ліміт сторінок');
     }],
 
-    ['Обладнання',async()=>{
+    ['equipment', 'Обладнання',async()=>{
       for(let page=1;page<=500;page++){
         const data=await read<{hasNext:boolean}>('/api/laska/equipment/stores?presence=all&page='+page+'&pageSize=20');
         if(!data.hasNext)return;
@@ -94,10 +85,9 @@ export async function preparePack(signal:AbortSignal,day:string,onProgress?:(lab
       throw new Error('Ліміт сторінок');
     }],
   ];
-  for(const kind of ['routes','products'])tasks.push([kind==='routes'?'Маршрути':'Товари',async()=>{
+  for(const kind of ['routes','products'])tasks.push([kind as "routes" | "products", kind==='routes'?'Маршрути':'Товари',async()=>{
     const path='/api/admin/dictionaries/'+kind;
     if(kind==='products')await read(path+'/filters');
-    if(kind==='routes'&&role!=='agent')await read('/api/laska/photo-reports/filters');
     const rows:Row[]=[];
     for(let page=1;page<=500;page++){
       const result=await read<Page>(path+'?q=&page='+page+'&pageSize=50'+(kind==='routes'?'&includeSeasonal=true':''));
@@ -114,21 +104,23 @@ export async function preparePack(signal:AbortSignal,day:string,onProgress?:(lab
     throw new Error('Неповний довідник');
   }]);
   const revision=readSalesSettings<{revision:number}>('history-batch-revision')?.revision;
-  const old=readSalesSettings<{day:string;revision?:number;saved:string[];time:number;timestamps?:Record<string,number>}>('go-pack');
+  const old=readSalesSettings<{day:string;versions?:SectionVersions;revision?:number;saved:string[];time:number;timestamps?:Record<string,number>}>('go-pack');
   const timestamps:Record<string,number>={};
   const saved:string[]=[],failed:string[]=[];
   function update(label:string){
     if(!current())return;
     if(label) onProgress?.(label,saved.length+failed.length,tasks.length);
-    saveSalesSettings('go-pack',{saved,failed,label,time:Date.now(),day,revision,timestamps});
+    saveSalesSettings('go-pack',{saved,failed,label,time:Date.now(),day,revision,versions,timestamps});
     window.dispatchEvent(new Event('go:pack'));
   }
   try{
-    for(const [label,task] of tasks){
+    for(const [section,label,task] of tasks){
       requireCurrent();update(label);
       try{
         const stamp=old?.timestamps?.[label]??0;
-        if (old?.day===day && old.revision===revision && old.saved.includes(label) && isFreshSnapshot('/api/admin/dictionaries',stamp)) timestamps[label]=stamp;
+        const localChange = readSalesSettings<number>('go-local-change') ?? 0;
+        if (old?.saved.includes(label) && canReuseSection(old.versions?.[section],
+            versions[section], stamp, localChange, Date.now())) timestamps[label]=stamp;
         else { await task(); timestamps[label]=Date.now(); }
         saved.push(label);
       }

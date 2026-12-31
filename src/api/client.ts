@@ -88,6 +88,7 @@ export async function apiGet<T>(
     authenticated?: boolean;
     signal?: AbortSignal;
     forceRefresh?: boolean;
+    networkOnly?: boolean;
   }
 ): Promise<T> {
   const headers = new Headers();
@@ -115,6 +116,7 @@ export async function apiGet<T>(
   }
 
   if (options?.authenticated) {
+    if (options.networkOnly) return parseResponse<T>(await fetch(url, { headers, signal: options.signal, cache: "no-store" }));
     return offlineSalesGet<T>(path, url, headers, options.signal, parseResponse<T>, options.forceRefresh);
   }
   const response = await fetch(url, {
